@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import math
+import sys
 import threading
 import time
 from contextlib import contextmanager
 from typing import Any, Iterator
 
 from .models import normalize_process_name
+
+DEFAULT_CROSS_PROCESS_MUTEX = r"Local\win_gui_discover_exclusive"
+
+_WAIT_OBJECT_0 = 0x00000000
+_WAIT_ABANDONED = 0x00000080
+_WAIT_TIMEOUT = 0x00000102
+_WAIT_FAILED = 0xFFFFFFFF
 
 PARALLEL_SAFE_TOOLS: frozenset[str] = frozenset(
     {
@@ -37,12 +46,94 @@ EXCLUSIVE_TOOLS: frozenset[str] = frozenset(
         "win_gui_key",
         "win_gui_clipboard",
         "win_gui_batch",
+        "win_gui_profile_record_macro",
     }
 )
 
 
 class LockTimeoutError(TimeoutError):
     """Raised when acquiring a parallel-safe or exclusive GUI lock exceeds timeout_s."""
+
+
+class _WindowsNamedMutex:
+    """Stdlib-only cross-process Windows Named Mutex via ctypes (no-op on non-Windows)."""
+
+    def __init__(self, name: str) -> None:
+        self.name = str(name)
+        self._is_win32 = sys.platform == "win32"
+        self._handles_lock = threading.Lock()
+        self._handles_by_tid: dict[int, list[int]] = {}
+        self._last_abandoned = False
+        self._kernel32: Any = None
+        if self._is_win32:
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+            k32.CreateMutexW.restype = wintypes.HANDLE
+            k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            k32.WaitForSingleObject.restype = wintypes.DWORD
+            k32.ReleaseMutex.argtypes = [wintypes.HANDLE]
+            k32.ReleaseMutex.restype = wintypes.BOOL
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            k32.CloseHandle.restype = wintypes.BOOL
+            self._kernel32 = k32
+
+    def acquire(self, timeout_s: float = 30.0) -> bool:
+        """Acquire the named mutex. Returns True if acquired via WAIT_ABANDONED."""
+        if not self._is_win32:
+            return False
+        import ctypes
+
+        k32 = self._kernel32
+        handle = k32.CreateMutexW(None, False, self.name)
+        if not handle:
+            err = ctypes.get_last_error()
+            raise OSError(err, f"CreateMutexW({self.name!r}) failed with WinError {err}")
+
+        timeout_ms = max(0, int(math.ceil(max(0.0, float(timeout_s)) * 1000.0)))
+        rc = int(k32.WaitForSingleObject(handle, timeout_ms))
+        if rc in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
+            abandoned = rc == _WAIT_ABANDONED
+            tid = threading.get_ident()
+            with self._handles_lock:
+                self._handles_by_tid.setdefault(tid, []).append(handle)
+                self._last_abandoned = abandoned
+            return abandoned
+
+        k32.CloseHandle(handle)
+        if rc == _WAIT_TIMEOUT:
+            raise LockTimeoutError(
+                f"Timed out acquiring cross-process mutex {self.name!r} after {timeout_s:.2f}s"
+            )
+        err = ctypes.get_last_error()
+        raise OSError(err, f"WaitForSingleObject({self.name!r}) failed: rc=0x{rc:08x}, WinError {err}")
+
+    def release(self) -> None:
+        """Release the most recent mutex handle acquired on the calling thread."""
+        if not self._is_win32:
+            return
+        tid = threading.get_ident()
+        with self._handles_lock:
+            stack = self._handles_by_tid.get(tid)
+            if not stack:
+                return
+            handle = stack.pop()
+            if not stack:
+                self._handles_by_tid.pop(tid, None)
+        k32 = self._kernel32
+        try:
+            k32.ReleaseMutex(handle)
+        finally:
+            k32.CloseHandle(handle)
+
+    def __enter__(self) -> "_WindowsNamedMutex":
+        self.acquire()
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.release()
 
 
 def classify_operation(tool_name: str, arguments: dict[str, Any] | None = None) -> str:
@@ -77,9 +168,17 @@ class ConcurrencyCoordinator:
       can call inner backend operations without self-deadlocking.
     """
 
-    def __init__(self, *, default_timeout_s: float = 30.0) -> None:
+    def __init__(
+        self,
+        *,
+        default_timeout_s: float = 30.0,
+        cross_process_mutex: str | None = None,
+    ) -> None:
         self._cond = threading.Condition(threading.Lock())
         self._default_timeout_s = float(default_timeout_s)
+        self._os_mutex: _WindowsNamedMutex | None = (
+            _WindowsNamedMutex(cross_process_mutex) if cross_process_mutex else None
+        )
         self._active_readers = 0
         self._reader_threads: dict[int, int] = {}
         self._writer_thread: int | None = None
@@ -99,6 +198,7 @@ class ConcurrencyCoordinator:
             "clipboard_ops": 0,
             "clipboard_restores": 0,
             "clipboard_restore_failures": 0,
+            "cross_process_acquires": 0,
         }
         self._active_writers_observed = 0
 
@@ -113,6 +213,7 @@ class ConcurrencyCoordinator:
                 "waiting_writers": self._waiting_writers,
                 "clipboard_slot_count": len(self._clipboard_slots),
                 "total_wait_ms": round(float(self._stats["total_wait_ms"]), 3),
+                "cross_process_mutex": self._os_mutex.name if self._os_mutex is not None else None,
             }
 
     @contextmanager
@@ -223,18 +324,44 @@ class ConcurrencyCoordinator:
                     self._stats["contention_waits"] += 1
                     self._stats["total_wait_ms"] += (time.monotonic() - t0) * 1000.0
 
-        try:
-            yield
-        finally:
-            with self._cond:
-                if reentrant:
-                    self._writer_depth -= 1
-                else:
+        acquired_os_mutex = False
+        if not reentrant and self._os_mutex is not None:
+            try:
+                rem_os = max(0.0, deadline - time.monotonic())
+                t_os = time.monotonic()
+                self._os_mutex.acquire(timeout_s=rem_os)
+                acquired_os_mutex = True
+                os_wait_ms = (time.monotonic() - t_os) * 1000.0
+                with self._cond:
+                    self._stats["cross_process_acquires"] += 1
+                    if os_wait_ms >= 1.0 and not waited:
+                        self._stats["contention_waits"] += 1
+                        self._stats["total_wait_ms"] += os_wait_ms
+            except BaseException:
+                with self._cond:
                     self._writer_depth = 0
                     self._writer_thread = None
                     self._writer_agent = ""
                     self._active_writers_observed -= 1
                     self._cond.notify_all()
+                raise
+
+        try:
+            yield
+        finally:
+            try:
+                if acquired_os_mutex and self._os_mutex is not None:
+                    self._os_mutex.release()
+            finally:
+                with self._cond:
+                    if reentrant:
+                        self._writer_depth -= 1
+                    else:
+                        self._writer_depth = 0
+                        self._writer_thread = None
+                        self._writer_agent = ""
+                        self._active_writers_observed -= 1
+                        self._cond.notify_all()
 
     @contextmanager
     def acquire(

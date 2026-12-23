@@ -2,6 +2,7 @@
 
 from .backend import CallbackBackend, CoordinatedBackend, GuiBackend, MockGuiBackend, StdioMcpBackend
 from .concurrency import (
+    DEFAULT_CROSS_PROCESS_MUTEX,
     EXCLUSIVE_TOOLS,
     PARALLEL_SAFE_TOOLS,
     ConcurrencyCoordinator,
@@ -37,6 +38,7 @@ from .schema import (
     profile_filename,
     profile_path_for,
     query_profile,
+    record_macro,
     save_profile,
     validate_profile,
 )
@@ -47,6 +49,7 @@ __all__ = [
     "CoordinatedBackend",
     "DANGEROUS_HOTKEYS",
     "DEFAULT_ANCHOR_FALLBACK_ORDER",
+    "DEFAULT_CROSS_PROCESS_MUTEX",
     "DEFAULT_DESTRUCTIVE_PATTERNS",
     "DEFAULT_PROFILES_DIR",
     "DEFAULT_SCHEMA_PATH",
@@ -77,6 +80,7 @@ __all__ = [
     "profile_filename",
     "profile_path_for",
     "query_profile",
+    "record_macro",
     "redact_user_path",
     "sanitize_untrusted_text",
     "save_profile",

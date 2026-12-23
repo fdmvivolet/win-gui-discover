@@ -466,3 +466,89 @@ def test_anchor_agnostic_actions_compile_without_uia_anchor():
     assert r_vis["ok"] is False and r_vis["error_code"] == "no_usable_anchor"
     r_vis_ok = win_gui_run_macro(MockGuiBackend(), prof, "vision_type", dry_run=True, available_anchors=("vision",))
     assert r_vis_ok["ok"] is True
+
+
+def test_auto_fallback_retries_inside_single_exclusive_lease():
+    from win_gui_discover.concurrency import ConcurrencyCoordinator
+
+    prof = {
+        "schema_version": "1.0",
+        "process": "Notepad",
+        "version": "11.0",
+        "anchor_fallback_order": ["uia", "hotkey", "relative_coords"],
+        "macros": {
+            "open_dialog": {
+                "steps": [
+                    {
+                        "action": "click_uia",
+                        "anchor": "uia",
+                        "query": "Open",
+                        "fallbacks": [
+                            {"action": "key", "anchor": "hotkey", "combo": "Ctrl+O"},
+                            {"action": "click", "anchor": "relative_coords", "relative_coords": [0.1, 0.1]},
+                        ],
+                    }
+                ]
+            }
+        },
+    }
+
+    def _make_flaky_backend(first_err: str = "element_not_found", fail_all: bool = False):
+        be = MockGuiBackend(windows=[{"process": "Notepad", "title": "Untitled - Notepad", "rect": [0, 0, 1000, 800]}])
+        seen: list[dict] = []
+        orig_call = be.call
+
+        def intercept(tool_name, arguments=None):
+            if tool_name == "win_gui_batch":
+                seen.append(dict(arguments or {}))
+                if fail_all or len(seen) == 1:
+                    return {
+                        "ok": False,
+                        "error_code": first_err,
+                        "error": f"Simulated {first_err}",
+                        "failed_step_index": 0,
+                        "completed_steps": 0,
+                    }
+            return orig_call(tool_name, arguments)
+
+        be.call = intercept  # type: ignore[method-assign]
+        return be, seen
+
+    # Default auto_fallback=False preserves single-attempt failure behavior.
+    be_off, seen_off = _make_flaky_backend("element_not_found")
+    r_off = win_gui_run_macro(be_off, prof, "open_dialog", auto_fallback=False)
+    assert r_off["ok"] is False and r_off["error_code"] == "element_not_found"
+    assert len(seen_off) == 1
+    assert "auto_fallback_used" not in r_off
+
+    # auto_fallback=True retries with hotkey inside a single exclusive() lease and succeeds.
+    be_on, seen_on = _make_flaky_backend("element_not_found")
+    coord = ConcurrencyCoordinator()
+    r_on = win_gui_run_macro(be_on, prof, "open_dialog", auto_fallback=True, coordinator=coord)
+    assert r_on["ok"] is True
+    assert len(seen_on) == 2
+    assert seen_on[0]["steps"][0]["action"] == "click_uia"
+    assert seen_on[1]["steps"][-1]["action"] == "key"
+    assert seen_on[1]["steps"][-1]["combo"] == "Ctrl+O"
+    assert r_on["auto_fallback_used"] is True
+    assert r_on["auto_fallback_history"][0]["failed_anchor"] == "uia"
+    assert r_on["auto_fallback_history"][0]["retried_with_anchor"] == "hotkey"
+    assert coord.metrics()["exclusive_calls"] == 1
+
+    # wait_timeout also retries cleanly; non-retryable wrong_target stops immediately.
+    be_wt, seen_wt = _make_flaky_backend("wait_timeout")
+    r_wt = win_gui_run_macro(be_wt, prof, "open_dialog", auto_fallback=True)
+    assert r_wt["ok"] is True and len(seen_wt) == 2
+
+    be_wrong, seen_wrong = _make_flaky_backend("wrong_target")
+    r_wrong = win_gui_run_macro(be_wrong, prof, "open_dialog", auto_fallback=True)
+    assert r_wrong["ok"] is False and r_wrong["error_code"] == "wrong_target"
+    assert len(seen_wrong) == 1
+
+    # Exhausting retries keeps auto_fallback_used=True and history on final failure.
+    be_all, seen_all = _make_flaky_backend("element_not_found", fail_all=True)
+    r_all = win_gui_run_macro(be_all, prof, "open_dialog", auto_fallback=True, max_fallback_retries=2)
+    assert r_all["ok"] is False
+    assert r_all["auto_fallback_used"] is True
+    assert len(r_all["auto_fallback_history"]) == 2
+    assert len(seen_all) == 3

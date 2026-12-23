@@ -5,7 +5,7 @@ from __future__ import annotations
 import ntpath
 import re
 from contextlib import nullcontext
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from .backend import GuiBackend
 from .concurrency import ConcurrencyCoordinator
@@ -175,6 +175,7 @@ def _select_step_candidate(
     available_anchors: frozenset[str],
     active_window_rect: Sequence[int] | None,
     keyboard_layout: str | None = None,
+    excluded_anchors: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     candidates = [step] + list(step.get("fallbacks") or [])
     order_rank = {a: idx for idx, a in enumerate(anchor_order)}
@@ -190,6 +191,9 @@ def _select_step_candidate(
     skipped: list[dict[str, str]] = []
     for _orig_idx, cand in ranked:
         anchor = _infer_anchor(cand)
+        if anchor in excluded_anchors:
+            skipped.append({"anchor": anchor, "reason": "anchor_excluded_after_failure"})
+            continue
         if anchor != "control" and anchor not in available_anchors:
             skipped.append({"anchor": anchor, "reason": "anchor_unavailable"})
             continue
@@ -213,7 +217,9 @@ def _select_step_candidate(
             "selected": anchor,
             "skipped": skipped,
             "fallback_candidates": [
-                _infer_anchor(c) for _, c in ranked if _infer_anchor(c) != anchor
+                _infer_anchor(c)
+                for _, c in ranked
+                if _infer_anchor(c) != anchor and _infer_anchor(c) not in excluded_anchors
             ],
         }
         return cand, audit
@@ -380,6 +386,7 @@ def compile_macro(
     keyboard_layout: str | None = None,
     expected_layout_hash: str | None = None,
     want_shot: bool = False,
+    excluded_step_anchors: Mapping[int, Iterable[str]] | None = None,
 ) -> dict[str, Any]:
     """Compile a named macro from an app profile into a guarded win_gui_batch payload."""
     schema_errors = validate_profile(profile)
@@ -432,12 +439,14 @@ def compile_macro(
         if not isinstance(orig_step, dict):
             raise MacroCompileError("invalid_argument", f"Macro step {src_idx} must be an object")
 
+        excluded_for_step = frozenset((excluded_step_anchors or {}).get(src_idx, ()))
         chosen_raw, audit = _select_step_candidate(
             orig_step,
             anchor_order=anchor_order,
             available_anchors=avail,
             active_window_rect=active_window_rect,
             keyboard_layout=keyboard_layout,
+            excluded_anchors=excluded_for_step,
         )
         subst_step = _substitute_value(chosen_raw, ctx)
         _check_step_safety(subst_step, allow_destructive=allow_destructive, confirm=confirm)
@@ -701,6 +710,8 @@ def win_gui_run_macro(
     keyboard_layout: str | None = None,
     expected_layout_hash: str | None = None,
     want_shot: bool = False,
+    auto_fallback: bool = False,
+    max_fallback_retries: int = 2,
     coordinator: ConcurrencyCoordinator | None = None,
     agent_id: str = "default",
 ) -> dict[str, Any]:
@@ -744,6 +755,13 @@ def win_gui_run_macro(
             }
 
     lease = coord.exclusive(agent_id=agent_id, label=f"macro:{macro_name}") if coord is not None else nullcontext()
+    excluded_step_anchors: dict[int, set[str]] = {}
+    auto_fallback_history: list[dict[str, Any]] = []
+    retry_limit = max(0, int(max_fallback_retries))
+    retries_used = 0
+    compiled: dict[str, Any] = {}
+    resp: dict[str, Any] = {}
+
     with lease:
         rect = active_window_rect
         detected_layout: str | None = None
@@ -753,31 +771,76 @@ def win_gui_run_macro(
                 rect = ctx_rect
         effective_layout = keyboard_layout if keyboard_layout is not None else detected_layout
 
-        try:
-            compiled = compile_macro(
-                profile,
-                macro_name,
-                params,
-                active_window_rect=rect,
-                available_anchors=available_anchors,
-                strict_process_guard=strict_process_guard,
-                allow_destructive=allow_destructive,
-                confirm=confirm,
-                keyboard_layout=effective_layout,
-                expected_layout_hash=expected_layout_hash,
-                want_shot=want_shot,
-            )
-        except MacroCompileError as exc:
-            return {
-                "ok": False,
-                "dry_run": False,
-                "agent_id": agent_id,
-                "error_code": exc.error_code,
-                "error": exc.message,
-                "details": exc.details,
-            }
+        while True:
+            try:
+                compiled = compile_macro(
+                    profile,
+                    macro_name,
+                    params,
+                    active_window_rect=rect,
+                    available_anchors=available_anchors,
+                    strict_process_guard=strict_process_guard,
+                    allow_destructive=allow_destructive,
+                    confirm=confirm,
+                    keyboard_layout=effective_layout,
+                    expected_layout_hash=expected_layout_hash,
+                    want_shot=want_shot,
+                    excluded_step_anchors=excluded_step_anchors,
+                )
+            except MacroCompileError as exc:
+                err_out: dict[str, Any] = {
+                    "ok": False,
+                    "dry_run": False,
+                    "agent_id": agent_id,
+                    "error_code": exc.error_code,
+                    "error": exc.message,
+                    "details": exc.details,
+                }
+                if auto_fallback_history:
+                    err_out["auto_fallback_used"] = True
+                    err_out["auto_fallback_history"] = auto_fallback_history
+                return err_out
 
-        resp = backend.call("win_gui_batch", compiled["payload"])
+            if auto_fallback_history:
+                last_hist = auto_fallback_history[-1]
+                src_i = int(last_hist["source_step_index"])
+                for aud in compiled["anchor_audit"]:
+                    if aud.get("source_step_index") == src_i:
+                        last_hist["retried_with_anchor"] = aud.get("selected", "")
+                        break
+
+            resp = backend.call("win_gui_batch", compiled["payload"])
+            if resp.get("ok") or not auto_fallback or retries_used >= retry_limit:
+                break
+
+            failed_idx = resp.get("failed_step_index")
+            step_info_retry: dict[str, Any] | None = None
+            if isinstance(failed_idx, int) and 0 <= failed_idx < len(compiled["step_map"]):
+                step_info_retry = compiled["step_map"][failed_idx]
+            err_code_retry = str(resp.get("error_code", "batch_failed"))
+            if (
+                err_code_retry not in ("element_not_found", "wait_timeout")
+                or step_info_retry is None
+                or not step_info_retry.get("fallback_candidates")
+            ):
+                break
+            src_idx_retry = int(step_info_retry["source_step_index"])
+            failed_anchor = str(step_info_retry.get("anchor_tried") or "")
+            if not failed_anchor:
+                break
+            excluded_step_anchors.setdefault(src_idx_retry, set()).add(failed_anchor)
+            auto_fallback_history.append(
+                {
+                    "attempt": retries_used + 1,
+                    "source_step_index": src_idx_retry,
+                    "failed_batch_index": failed_idx,
+                    "error_code": err_code_retry,
+                    "failed_anchor": failed_anchor,
+                    "remaining_fallbacks": list(step_info_retry["fallback_candidates"]),
+                }
+            )
+            retries_used += 1
+
     if resp.get("ok"):
         # Enforce final SPA exclude_title / title_regex post-condition against resp["screen"].
         last_step = compiled["step_map"][-1] if compiled["step_map"] else None
@@ -792,7 +855,7 @@ def win_gui_run_macro(
                 elif treg and not re.search(treg, actual_title):
                     mismatch_reason = f"active_window {actual_title!r} did not match title_regex {treg!r}"
                 if mismatch_reason:
-                    return {
+                    pc_fail: dict[str, Any] = {
                         "ok": False,
                         "dry_run": False,
                         "process": compiled["process"],
@@ -809,8 +872,12 @@ def win_gui_run_macro(
                         "warnings": compiled["warnings"],
                         "raw_response": resp,
                     }
+                    if auto_fallback_history:
+                        pc_fail["auto_fallback_used"] = True
+                        pc_fail["auto_fallback_history"] = auto_fallback_history
+                    return pc_fail
 
-        return {
+        ok_out: dict[str, Any] = {
             "ok": True,
             "dry_run": False,
             "process": compiled["process"],
@@ -823,6 +890,10 @@ def win_gui_run_macro(
             "layout_hash": resp.get("layout_hash"),
             "raw_response": resp,
         }
+        if auto_fallback_history:
+            ok_out["auto_fallback_used"] = True
+            ok_out["auto_fallback_history"] = auto_fallback_history
+        return ok_out
 
     failed_idx = resp.get("failed_step_index")
     step_info: dict[str, Any] | None = None
@@ -836,7 +907,7 @@ def win_gui_run_macro(
         if 0 <= src_idx < len(steps_list):
             src_step = steps_list[src_idx]
 
-    return {
+    fail_out: dict[str, Any] = {
         "ok": False,
         "dry_run": False,
         "process": compiled["process"],
@@ -852,3 +923,7 @@ def win_gui_run_macro(
         "warnings": compiled["warnings"],
         "raw_response": resp,
     }
+    if auto_fallback_history:
+        fail_out["auto_fallback_used"] = True
+        fail_out["auto_fallback_history"] = auto_fallback_history
+    return fail_out

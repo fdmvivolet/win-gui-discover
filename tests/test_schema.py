@@ -9,6 +9,7 @@ from win_gui_discover.schema import (
     load_profile,
     merge_profiles,
     profile_filename,
+    record_macro,
     save_profile,
     validate_profile,
 )
@@ -171,3 +172,39 @@ def test_schema_accepts_layout_sensitive_and_spa_hints():
         ]
     }
     assert validate_profile(prof) == []
+
+
+def test_record_macro_validates_and_guards_overwrite():
+    base = _sample_profile()
+    new_macro = {
+        "description": "Focus and press Esc",
+        "steps": [
+            {"action": "focus", "process": "AnyLogic"},
+            {"action": "key", "combo": "Esc"},
+        ],
+    }
+    updated = record_macro(base, "dismiss_dialog", new_macro)
+    assert "dismiss_dialog" in updated["macros"]
+    assert "dismiss_dialog" not in base["macros"]  # original dict untouched
+    assert updated.get("updated_at")
+    assert validate_profile(updated) == []
+
+    # Existing macro cannot be overwritten unless overwrite=True.
+    with pytest.raises(ValueError, match="macro_already_exists"):
+        record_macro(updated, "dismiss_dialog", new_macro, overwrite=False)
+
+    replaced = record_macro(
+        updated,
+        "dismiss_dialog",
+        {"description": "Replaced", "steps": [{"action": "key", "combo": "Esc"}]},
+        overwrite=True,
+    )
+    assert replaced["macros"]["dismiss_dialog"]["description"] == "Replaced"
+
+    # Rejects empty name, empty steps, and schema-invalid action.
+    with pytest.raises(ValueError):
+        record_macro(base, "   ", new_macro)
+    with pytest.raises(ValueError):
+        record_macro(base, "empty", {"steps": []})
+    with pytest.raises(ValueError):
+        record_macro(base, "bad", {"steps": [{"action": "teleport"}]})

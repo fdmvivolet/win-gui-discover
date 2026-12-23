@@ -490,3 +490,80 @@ def test_mcp_paste_slot_accepts_expect_title_and_hwnd(tmp_path):
     res_bad_hwnd = server.call_tool("win_gui_paste_slot", {"agent_id": "m1", "text": "PAYLOAD", "expect_hwnd": True})
     assert res_bad_hwnd["isError"] is True
     assert res_bad_hwnd["structuredContent"]["error_code"] == "invalid_argument"
+
+
+def test_windows_named_mutex_reentrancy_timeout_and_abandoned():
+    import os
+    import sys
+    from win_gui_discover.concurrency import _WAIT_ABANDONED, _WindowsNamedMutex
+
+    assert classify_operation("win_gui_profile_record_macro") == "exclusive"
+
+    # Simulated WAIT_ABANDONED must be treated as acquired without deadlocking.
+    m_fake = _WindowsNamedMutex("Local\\win_gui_discover_fake_abandoned")
+    m_fake._is_win32 = True
+    closed: list[int] = []
+    released: list[int] = []
+
+    class _FakeKernel32:
+        def CreateMutexW(self, _sec, _own, _name):
+            return 1234
+
+        def WaitForSingleObject(self, _h, _ms):
+            return _WAIT_ABANDONED
+
+        def ReleaseMutex(self, h):
+            released.append(h)
+            return 1
+
+        def CloseHandle(self, h):
+            closed.append(h)
+            return 1
+
+    m_fake._kernel32 = _FakeKernel32()
+    assert m_fake.acquire(timeout_s=0.1) is True
+    m_fake.release()
+    assert released == [1234] and closed == [1234]
+
+    if sys.platform != "win32":
+        return
+
+    mutex_name = f"Local\\win_gui_discover_test_{os.getpid()}_{time.monotonic_ns()}"
+    coord = ConcurrencyCoordinator(cross_process_mutex=mutex_name)
+
+    # Outer exclusive acquires OS mutex; nested re-entrant exclusive does NOT re-acquire.
+    with coord.exclusive(agent_id="outer"):
+        with coord.exclusive(agent_id="inner"):
+            m = coord.metrics()
+            assert m["cross_process_mutex"] == mutex_name
+            assert m["cross_process_acquires"] == 1
+
+        # Contending thread hits OS mutex timeout while outer thread holds it.
+        contender_err: list[BaseException] = []
+
+        def contender() -> None:
+            other = _WindowsNamedMutex(mutex_name)
+            try:
+                other.acquire(timeout_s=0.1)
+                other.release()
+            except BaseException as exc:
+                contender_err.append(exc)
+
+        t = threading.Thread(target=contender)
+        t.start()
+        t.join(timeout=2.0)
+        assert len(contender_err) == 1
+        assert isinstance(contender_err[0], LockTimeoutError)
+
+    # After release, another thread acquires cleanly.
+    reacquired: list[bool] = []
+
+    def after_release() -> None:
+        other = _WindowsNamedMutex(mutex_name)
+        with other:
+            reacquired.append(True)
+
+    t2 = threading.Thread(target=after_release)
+    t2.start()
+    t2.join(timeout=2.0)
+    assert reacquired == [True]

@@ -241,3 +241,90 @@ def test_mcp_strict_bool_blocks_confirm_false_string(tmp_path):
     assert r_true["isError"] is False
     assert r_true["structuredContent"]["ok"] is True
     assert r_true["structuredContent"]["dry_run"] is True
+
+
+def test_mcp_profile_record_macro_and_auto_fallback_wiring(tmp_path):
+    from win_gui_discover.mcp_server import TOOLS
+
+    rec_tool = next(t for t in TOOLS if t["name"] == "win_gui_profile_record_macro")
+    raw_schema = json.dumps(rec_tool["inputSchema"])
+    assert '"oneOf"' not in raw_schema and '"anyOf"' not in raw_schema
+
+    prof = {"schema_version": "1.0", "process": "Notepad", "version": "11.0"}
+    save_profile(prof, profiles_dir=tmp_path)
+    backend = MockGuiBackend(windows=[{"process": "Notepad", "title": "Notepad", "rect": [0, 0, 800, 600]}])
+    server = DiscoverMcpServer(backend=backend, profiles_dir=tmp_path)
+
+    # Path traversal blocked.
+    bad_path = server.call_tool(
+        "win_gui_profile_record_macro",
+        {"profile": "../escape.json", "macro": "m1", "steps": [{"action": "key", "combo": "Esc"}]},
+    )
+    assert bad_path["isError"] is True
+    assert bad_path["structuredContent"]["error_code"] == "invalid_path"
+
+    # Record valid macro cleanly.
+    ok_rec = server.call_tool(
+        "win_gui_profile_record_macro",
+        {
+            "profile": "notepad_11.0.json",
+            "macro": "safe_open",
+            "description": "Open with hotkey fallback",
+            "steps": [
+                {"action": "focus", "process": "Notepad"},
+                {"action": "key", "anchor": "hotkey", "combo": "Ctrl+O"},
+            ],
+            "post_condition": "active_window:Notepad",
+        },
+    )
+    assert ok_rec["isError"] is False
+    assert ok_rec["structuredContent"]["ok"] is True
+    assert ok_rec["structuredContent"]["step_count"] == 2
+    assert ok_rec["structuredContent"]["saved_path"].endswith("notepad_11.0.json")
+
+    # Overwrite="false" must fail closed.
+    no_ov = server.call_tool(
+        "win_gui_profile_record_macro",
+        {"profile": "notepad_11.0.json", "macro": "safe_open", "steps": [{"action": "key", "combo": "Esc"}], "overwrite": "false"},
+    )
+    assert no_ov["isError"] is True
+    assert no_ov["structuredContent"]["error_code"] == "macro_already_exists"
+
+    # Invalid bool rejected strictly.
+    bad_bool = server.call_tool(
+        "win_gui_profile_record_macro",
+        {"profile": "notepad_11.0.json", "macro": "safe_open", "steps": [{"action": "key", "combo": "Esc"}], "overwrite": "maybe"},
+    )
+    assert bad_bool["isError"] is True
+    assert bad_bool["structuredContent"]["error_code"] == "invalid_argument"
+
+    # Overwrite="true" succeeds and persists.
+    yes_ov = server.call_tool(
+        "win_gui_profile_record_macro",
+        {"profile": "notepad_11.0.json", "macro": "safe_open", "steps": [{"action": "key", "combo": "Esc"}], "overwrite": "true"},
+    )
+    assert yes_ov["isError"] is False
+
+    # Schema-invalid step rejected without corrupting saved profile.
+    bad_step = server.call_tool(
+        "win_gui_profile_record_macro",
+        {"profile": "notepad_11.0.json", "macro": "bad_m", "steps": [{"action": "magic"}]},
+    )
+    assert bad_step["isError"] is True
+    assert bad_step["structuredContent"]["error_code"] == "invalid_argument"
+
+    # Query and run recorded macro via MCP (including auto_fallback strict bool parsing).
+    q = server.call_tool("win_gui_profile_query", {"profile": "notepad_11.0.json", "macro": "safe_open"})
+    assert q["structuredContent"]["found"] is True
+
+    r_bad_fb = server.call_tool(
+        "win_gui_run_macro",
+        {"profile": "notepad_11.0.json", "macro": "safe_open", "dry_run": True, "auto_fallback": "maybe"},
+    )
+    assert r_bad_fb["isError"] is True and r_bad_fb["structuredContent"]["error_code"] == "invalid_argument"
+
+    r_ok_fb = server.call_tool(
+        "win_gui_run_macro",
+        {"profile": "notepad_11.0.json", "macro": "safe_open", "dry_run": True, "auto_fallback": "true"},
+    )
+    assert r_ok_fb["isError"] is False and r_ok_fb["structuredContent"]["ok"] is True

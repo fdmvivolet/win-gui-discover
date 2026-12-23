@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .backend import CoordinatedBackend, GuiBackend, StdioMcpBackend
-from .concurrency import ConcurrencyCoordinator
+from .concurrency import ConcurrencyCoordinator, DEFAULT_CROSS_PROCESS_MUTEX
 from .discover import win_gui_discover
 from .macro import win_gui_run_macro
 from .models import PACKAGE_VERSION
@@ -24,6 +24,7 @@ from .schema import (
     load_profile,
     profile_path_for,
     query_profile,
+    record_macro,
     save_profile,
     validate_profile,
 )
@@ -128,6 +129,12 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "Active keyboard layout code (e.g. 'RU', 'EN'). On non-Latin layouts, skips layout-sensitive bare hotkeys when a fallback anchor exists.",
                 },
                 "want_shot": {"type": "boolean", "default": False},
+                "auto_fallback": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "When true, automatically retry element_not_found/wait_timeout on fallback anchors inside the same exclusive lock.",
+                },
+                "max_fallback_retries": {"type": "integer", "minimum": 0, "maximum": 5, "default": 2},
                 "agent_id": {"type": "string", "default": "default", "description": "Logical agent ID for exclusive batch locking."},
             },
         },
@@ -210,6 +217,45 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "win_gui_profile_record_macro",
+        "title": "Record Macro into Cached App Profile",
+        "description": (
+            "Validate and persist a reusable macro definition into a cached profile inside profiles_dir. "
+            "Refuses to overwrite an existing macro unless overwrite=true."
+        ),
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        "inputSchema": {
+            "type": "object",
+            "required": ["profile", "macro", "steps"],
+            "properties": {
+                "profile": {"type": "string", "minLength": 1, "description": "Profile filename confined to profiles_dir."},
+                "macro": {"type": "string", "minLength": 1, "description": "Macro name to record."},
+                "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {"type": "object"},
+                    "description": "Ordered macro step objects.",
+                },
+                "description": {"type": "string", "description": "Optional human-readable description."},
+                "params": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional template parameter names.",
+                },
+                "param_defaults": {"type": "object", "description": "Optional default parameter string values."},
+                "post_condition": {"type": "string", "description": "Optional verify clause (e.g. 'active_window:Notepad')."},
+                "destructive": {"type": "boolean", "default": False},
+                "overwrite": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
         "name": "win_gui_profile_validate",
         "title": "Validate App Profile JSON",
         "description": "Validate a profile JSON file or inline profile object against app_profile.schema.json.",
@@ -262,8 +308,13 @@ class DiscoverMcpServer:
         backend: GuiBackend | None = None,
         profiles_dir: Path | str | None = None,
         coordinator: ConcurrencyCoordinator | None = None,
+        cross_process_mutex: str | None = None,
     ) -> None:
-        self._coordinator = coordinator or getattr(backend, "coordinator", None) or ConcurrencyCoordinator()
+        self._coordinator = (
+            coordinator
+            or getattr(backend, "coordinator", None)
+            or ConcurrencyCoordinator(cross_process_mutex=cross_process_mutex)
+        )
         if backend is not None and not isinstance(backend, CoordinatedBackend):
             self._backend: GuiBackend | None = CoordinatedBackend(backend, self._coordinator)
         else:
@@ -455,6 +506,53 @@ class DiscoverMcpServer:
                     }
                 return self._tool_result(res)
 
+            if name == "win_gui_profile_record_macro":
+                path = self._resolve_profile_path(str(args.get("profile", "")))
+                if not path.is_file():
+                    return self._tool_result(
+                        {"ok": False, "error_code": "profile_not_found", "error": f"Profile not found: {path}"}
+                    )
+                macro_name = str(args.get("macro", "")).strip()
+                steps = args.get("steps")
+                if not isinstance(steps, list) or not steps:
+                    return self._tool_result(
+                        {"ok": False, "error_code": "invalid_argument", "error": "steps must be a non-empty array"}
+                    )
+                macro_def: dict[str, Any] = {"steps": steps}
+                if args.get("description") is not None:
+                    macro_def["description"] = str(args["description"])
+                if args.get("params") is not None:
+                    macro_def["params"] = args["params"]
+                if args.get("param_defaults") is not None:
+                    macro_def["param_defaults"] = args["param_defaults"]
+                if args.get("post_condition") is not None:
+                    macro_def["post_condition"] = str(args["post_condition"])
+                destructive = _parse_bool(args.get("destructive"), default=False, field="destructive")
+                if destructive:
+                    macro_def["destructive"] = True
+                overwrite = _parse_bool(args.get("overwrite"), default=False, field="overwrite")
+                with self._coordinator.exclusive(
+                    agent_id=str(args.get("agent_id", "default")),
+                    label="win_gui_profile_record_macro",
+                ):
+                    profile_data = load_profile(path, validate=False)
+                    try:
+                        updated = record_macro(profile_data, macro_name, macro_def, overwrite=overwrite)
+                    except ValueError as exc:
+                        msg = str(exc)
+                        code = "macro_already_exists" if msg.startswith("macro_already_exists") else "invalid_argument"
+                        return self._tool_result({"ok": False, "error_code": code, "error": msg})
+                    saved = save_profile(updated, path, validate=True)
+                return self._tool_result(
+                    {
+                        "ok": True,
+                        "profile": str(args.get("profile", "")),
+                        "macro": macro_name,
+                        "step_count": len(steps),
+                        "saved_path": str(saved),
+                    }
+                )
+
             if name == "win_gui_run_macro":
                 path = self._resolve_profile_path(str(args.get("profile", "")))
                 if not path.is_file():
@@ -466,6 +564,9 @@ class DiscoverMcpServer:
                 strict_guard = _parse_bool(args.get("strict_process_guard"), default=True, field="strict_process_guard")
                 confirm = _parse_bool(args.get("confirm"), default=False, field="confirm")
                 want_shot = _parse_bool(args.get("want_shot"), default=False, field="want_shot")
+                auto_fallback = _parse_bool(args.get("auto_fallback"), default=False, field="auto_fallback")
+                max_fb_raw = args.get("max_fallback_retries")
+                max_fb = 2 if max_fb_raw is None else _parse_optional_int(max_fb_raw, field="max_fallback_retries")
                 backend = self._backend if dry_run else self._require_backend()
                 res = win_gui_run_macro(
                     backend,  # type: ignore[arg-type]
@@ -478,6 +579,8 @@ class DiscoverMcpServer:
                     keyboard_layout=str(args.get("keyboard_layout", "")).strip() or None,
                     expected_layout_hash=args.get("expected_layout_hash"),
                     want_shot=want_shot,
+                    auto_fallback=auto_fallback,
+                    max_fallback_retries=2 if max_fb is None else max(0, max_fb),
                     coordinator=self._coordinator,
                     agent_id=str(args.get("agent_id", "default")),
                 )
@@ -576,6 +679,11 @@ def main(argv: list[str] | None = None) -> int:
         default=str(DEFAULT_PROFILES_DIR),
         help="Directory for cached <app>_<version>.json profiles.",
     )
+    parser.add_argument(
+        "--cross-process-lock",
+        action="store_true",
+        help="Enable cross-process Windows Named Mutex ('Local\\win_gui_discover_exclusive') for exclusive ops.",
+    )
     args = parser.parse_args(argv)
 
     backend: StdioMcpBackend | None = None
@@ -583,7 +691,11 @@ def main(argv: list[str] | None = None) -> int:
         cmd = shlex.split(args.upstream_cmd, posix=(os.name != "nt"))
         backend = StdioMcpBackend(cmd)
 
-    server = DiscoverMcpServer(backend=backend, profiles_dir=args.profiles_dir)
+    server = DiscoverMcpServer(
+        backend=backend,
+        profiles_dir=args.profiles_dir,
+        cross_process_mutex=DEFAULT_CROSS_PROCESS_MUTEX if args.cross_process_lock else None,
+    )
     try:
         return serve_stdio(server)
     finally:

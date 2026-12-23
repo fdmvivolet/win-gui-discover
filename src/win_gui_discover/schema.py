@@ -332,3 +332,32 @@ def query_profile(
 
     res["found"] = any(bool(v) for v in res["matches"].values())
     return res
+
+
+def record_macro(
+    profile: dict[str, Any],
+    macro_name: str,
+    macro_def: dict[str, Any],
+    *,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Add (or overwrite) a schema-validated macro inside a copy of profile."""
+    name = str(macro_name or "").strip()
+    if not name:
+        raise ValueError("macro_name must be a non-empty string")
+    if not isinstance(macro_def, dict) or not isinstance(macro_def.get("steps"), list) or not macro_def["steps"]:
+        raise ValueError("macro_def must be an object with a non-empty 'steps' array")
+
+    existing_macros = dict(profile.get("macros") or {})
+    if name in existing_macros and not overwrite:
+        raise ValueError(f"macro_already_exists: Macro '{name}' already exists; pass overwrite=True to replace it.")
+
+    updated = dict(profile)
+    existing_macros[name] = dict(macro_def)
+    updated["macros"] = existing_macros
+    updated["updated_at"] = utc_now_iso()
+
+    errors = validate_profile(updated)
+    if errors:
+        raise ValueError("Refusing to record invalid macro: " + "; ".join(errors[:5]))
+    return updated

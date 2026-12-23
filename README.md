@@ -16,10 +16,10 @@ Origin: RFC [#16](https://github.com/Apartman36/win-ssh-gui/issues/16) and field
 `win-gui-discover` builds the higher-level workflow layer on top — **no temp PowerShell scripts, no extra binaries**:
 - **`schemas/app_profile.schema.json`** — Draft 2020-12 schema for `profiles/<app>_<version>.json` (`windows`, `menus`, `hotkeys`, `controls`, `macros`, `anchor_fallback_order`).
 - **`discover.py`** — `mode="passive"` (strictly non-intrusive: zero clicks, zero focus changes) and `mode="menus"` (safe top-level menu walk with EN/RU destructive-label deny-list, foreground guard, `System` menu skip, `PopupHost` + `Esc` cleanup), plus browser UIA truncation warnings and hidden context-menu filtering.
-- **`macro.py`** — compiles parameterized macros into guarded `win_gui_batch` payloads with top-level `expect_process`, `{param}`/`{basename}`/`{stem}`/`{dirname}` substitution, `anchor_fallback_order` resolution (`api_cli -> hotkey -> uia -> relative_coords -> vision`), auto-detected non-Latin `keyboard_layout` fallback for `layout_sensitive` hotkeys, multi-window active-rect selection, native `exclude_title`/`title_regex` forwarding to `wait_for` (plus defense-in-depth `post_condition_mismatch` checking), `dry_run=true`, confirmation gates, and structured failure reporting.
-- **`concurrency.py` & `backend.py`** — in-process writer-preferring, thread-reentrant RWLock separating `parallel_safe` reads (`status`, `ping`, `shot`, `uia`, `wait_for`, `discover(mode="passive")`, `win_gui_profile_query`, `win_gui_concurrency_status`) from `exclusive` intrusive operations, target-bound per-agent clipboard slots (`use_native_paste=true` default via `win_gui_type(paste=true)` to preserve all clipboard formats and avoid polluting `Win+V` history), and a multiplexed `StdioMcpBackend`.
+- **`macro.py`** — compiles parameterized macros into guarded `win_gui_batch` payloads with top-level `expect_process`, `{param}`/`{basename}`/`{stem}`/`{dirname}` substitution, `anchor_fallback_order` resolution (`api_cli -> hotkey -> uia -> relative_coords -> vision`), anchor-agnostic control actions (`focus`, `wait_for`, `sleep`, `status`, `ping`, `clipboard`, bare `type`) that compile even on UIA-blind apps, opt-in `auto_fallback=True` on-the-fly retry across fallback anchors inside the same `exclusive()` lock, auto-detected non-Latin `keyboard_layout` fallback for `layout_sensitive` hotkeys, multi-window active-rect selection, native `exclude_title`/`title_regex` forwarding to `wait_for` (plus defense-in-depth `post_condition_mismatch` checking), `dry_run=true`, confirmation gates, and structured failure reporting.
+- **`concurrency.py` & `backend.py`** — in-process writer-preferring, thread-reentrant RWLock plus optional cross-process Windows Named Mutex (`ctypes` `CreateMutexW`, safe `WAIT_ABANDONED` recovery, `--cross-process-lock`), separating `parallel_safe` reads (`status`, `ping`, `shot`, `uia`, `wait_for`, `discover(mode="passive")`, `win_gui_profile_query`, `win_gui_concurrency_status`) from `exclusive` intrusive operations, target-bound per-agent clipboard slots (`use_native_paste=true` default via `win_gui_type(paste=true)` to preserve all clipboard formats and avoid polluting `Win+V` history), and a multiplexed `StdioMcpBackend`.
 - **`safety.py`** — EN/RU destructive-label deny-list, dangerous hotkey checks (`Alt+F4`, `Shift+Delete`, `Ctrl+Alt+Delete`, `Ctrl+Q`), untrusted UIA text sanitization, and per-user home-path redaction (`redact_user_path`).
-- **`schema.py`** — validation (`jsonschema` if installed + zero-dep fallback), `merge_profiles`, and compact `query_profile` (`~251 B` / `~63` tokens for a single hotkey vs `~31 KB` / `~7 800` tokens for the full profile).
+- **`schema.py`** — validation (`jsonschema` if installed + zero-dep fallback), `merge_profiles`, `record_macro` (schema-validated, overwrite-protected), and compact `query_profile` (`~251 B` / `~63` tokens for a single hotkey vs `~31 KB` / `~7 800` tokens for the full profile).
 - **`mcp_server.py` & `cli.py`** — zero-dependency stdio MCP wrapper (with strict `_parse_bool`, `profiles_dir` path-traversal confinement, UTF-8 BOM safety, and flat schemas free of `oneOf`/`anyOf`) and CLI.
 
 ## Install
@@ -68,22 +68,23 @@ python -m win_gui_discover.cli run-macro profiles/notepad_11.2607.14.0.json open
 ### Thin stdio MCP server
 
 ```bash
-win-gui-discover-mcp --upstream-cmd "win-ssh-gui-mcp --local" --profiles-dir profiles
+win-gui-discover-mcp --upstream-cmd "win-ssh-gui-mcp --local" --profiles-dir profiles --cross-process-lock
 ```
 
 Exposed MCP tools:
 - `win_gui_discover(process?, hwnd?, mode="passive"|"menus", depth?, max_elements?, max_menus?, timeout_ms?, version?, allow_labels?, save?, compact?, output_path?, agent_id?)`
-- `win_gui_run_macro(profile, macro, params?, dry_run?, strict_process_guard?, confirm?, expected_layout_hash?, keyboard_layout?, want_shot?, agent_id?)`
+- `win_gui_run_macro(profile, macro, params?, dry_run?, strict_process_guard?, confirm?, expected_layout_hash?, keyboard_layout?, want_shot?, auto_fallback?, max_fallback_retries?, agent_id?)`
 - `win_gui_paste_slot(agent_id?, text?, expect_process?, expect_title?, expect_hwnd?, paste_delay_ms?, press_enter?, force_overwrite?, use_native_paste?)` *(defaults to `use_native_paste=true`)*
 - `win_gui_concurrency_status()`
 - `win_gui_profile_list()`
 - `win_gui_profile_get(profile)`
 - `win_gui_profile_query(profile, hotkey?, macro?, menu_item?, control?)`
+- `win_gui_profile_record_macro(profile, macro, steps, description?, params?, param_defaults?, post_condition?, destructive?, overwrite?)` *(confined to `profiles_dir`, refuses overwrite unless `overwrite=true`)*
 - `win_gui_profile_validate(profile_path? | profile_data?)`
 
 ## Concurrency & Windows Isolation Matrix
 
-`ConcurrencyCoordinator` guards threads **inside a single `mcp_server.py` process** (`StdioMcpBackend` pipelines client RPC by JSON-RPC `id`; upstream `win_ssh_gui_mcp.py` handles stdin sequentially). For separate OS processes on one desktop, use locking inside the C# listener or a Windows named mutex / file lock.
+`ConcurrencyCoordinator` guards threads **inside a single `mcp_server.py` process** (`StdioMcpBackend` pipelines client RPC by JSON-RPC `id`; upstream `win_ssh_gui_mcp.py` handles stdin sequentially). Pass `--cross-process-lock` (or `cross_process_mutex="Local\\win_gui_discover_exclusive"`) to coordinate multiple separate OS processes on the same Windows desktop via a stdlib `ctypes` Windows Named Mutex (with `WAIT_ABANDONED` crash recovery).
 
 | Mechanism | Focus / Active Window | Cursor / `SendInput` | System Clipboard | Recommended Use |
 |---|---|---|---|---|
