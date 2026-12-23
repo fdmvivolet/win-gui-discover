@@ -1,0 +1,180 @@
+{
+  "meta": {
+    "app": "Mozilla Firefox + GitHub SPA (https://github.com/Apartman36/win-ssh-gui)",
+    "os": "Windows 11 Build 26100 (1920x1080, dpi=120, active layout=RU)",
+    "win_ssh_gui_version": "2.5.0",
+    "key_findings": [
+      "win_gui_uia(max_elements=150) on Firefox returns 60 elements, truncated=true, 10,357 B — chrome + hidden context menus only, ZERO GitHub DOM elements.",
+      "win_gui_shot(annotate=true) returns 60 elements, 10,716 B JSON + 160,947 B JPEG (1280x720) — still ZERO GitHub DOM elements.",
+      "Under Russian keyboard layout (RU), GitHub single-letter shortcuts ('t', 'g i', '?') resolve to Cyrillic and silently no-op, whereas relative_coords anchors + Ctrl+F/Alt+Left + KEYEVENTF_UNICODE type() work layout-independently.",
+      "Mid-benchmark, WindowsTerminal stole focus once (causing click_uia to scan only 9 elements); focus + expect_process prevented misdirected input.",
+      "SPA post-condition pitfall: wait_for(window_title='Apartman36/win-ssh-gui') matches BOTH the repo root AND 'Pull requests · Apartman36/win-ssh-gui' — needs an exact/negative selector (exclude_title or unique substring like '<100 KB native')."
+    ]
+  },
+  "mode_a_baseline": {
+    "task1_find_on_page": {
+      "calls": 4,
+      "exec_ms": 1464,
+      "json_bytes": 5601,
+      "screenshots": 2,
+      "shot_bytes": 254700,
+      "shot_dims": [
+        [
+          1280,
+          720
+        ],
+        [
+          1280,
+          720
+        ]
+      ]
+    },
+    "task2_go_to_file_finder": {
+      "calls": 4,
+      "exec_ms": 2556,
+      "json_bytes": 22323,
+      "screenshots": 2,
+      "shot_bytes": 293373,
+      "shot_dims": [
+        [
+          1280,
+          720
+        ],
+        [
+          1280,
+          720
+        ]
+      ]
+    },
+    "task3_spa_pull_requests_and_back": {
+      "calls": 4,
+      "exec_ms": 2399,
+      "json_bytes": 2766,
+      "screenshots": 3,
+      "shot_bytes": 334877,
+      "shot_dims": [
+        [
+          1280,
+          720
+        ],
+        [
+          1280,
+          720
+        ],
+        [
+          1280,
+          720
+        ]
+      ]
+    },
+    "task4_branch_tag_switcher": {
+      "calls": 3,
+      "exec_ms": 1870,
+      "json_bytes": 2041,
+      "screenshots": 2,
+      "shot_bytes": 279859,
+      "shot_dims": [
+        [
+          1280,
+          720
+        ],
+        [
+          1280,
+          720
+        ]
+      ]
+    }
+  },
+  "mode_b_profiled": {
+    "task1_find_on_page": {
+      "calls": 1,
+      "exec_ms": 949,
+      "req_id": "ff7b0b7d9e92401295bf3a41ce7bed31",
+      "json_bytes": 711,
+      "screenshots": 0,
+      "shot_bytes": 0,
+      "shot_dims": []
+    },
+    "task2_go_to_file_finder": {
+      "calls": 1,
+      "exec_ms": 1145,
+      "req_id": "daeec9e2fb1c49188d4fced316f6383e",
+      "json_bytes": 769,
+      "screenshots": 0,
+      "shot_bytes": 0,
+      "shot_dims": []
+    },
+    "task3_spa_pull_requests_and_back": {
+      "calls": 1,
+      "exec_ms": 1676,
+      "req_id": "6b4d8cbe68124fb6b993d5a497c83f3b",
+      "json_bytes": 566,
+      "screenshots": 0,
+      "shot_bytes": 0,
+      "shot_dims": []
+    },
+    "task4_branch_tag_switcher": {
+      "calls": 1,
+      "exec_ms": 1085,
+      "req_id": "a8ceff206c8b444ba20f0077fe11be86",
+      "json_bytes": 712,
+      "screenshots": 0,
+      "shot_bytes": 0,
+      "shot_dims": []
+    }
+  },
+  "totals_mode_a": {
+    "calls": 15,
+    "exec_ms": 8289,
+    "json_bytes": 32731,
+    "screenshots": 9,
+    "shot_bytes": 1162809,
+    "total_wire_bytes": 1195540,
+    "tokens_text_only": 8183,
+    "tokens_vision_tile": 9945,
+    "tokens_vision_area": 11061,
+    "tokens_total_tile": 18128,
+    "tokens_total_area": 19244
+  },
+  "totals_mode_b": {
+    "calls": 4,
+    "exec_ms": 4855,
+    "json_bytes": 2758,
+    "screenshots": 0,
+    "shot_bytes": 0,
+    "total_wire_bytes": 2758,
+    "tokens_text_only": 690,
+    "tokens_vision_tile": 0,
+    "tokens_vision_area": 0,
+    "tokens_total_tile": 690,
+    "tokens_total_area": 690
+  },
+  "saved_pct": {
+    "calls": 73.3,
+    "exec_ms": 41.4,
+    "json_bytes": 91.6,
+    "screenshots": 100.0,
+    "total_wire_bytes": 99.8,
+    "tokens_text_only": 91.6,
+    "tokens_total_tile": 96.2,
+    "tokens_total_area": 96.4
+  },
+  "one_time_discover_cost": {
+    "calls": 3,
+    "exec_ms": 649,
+    "json_bytes": 24633,
+    "screenshots": 1,
+    "shot_bytes": 160947,
+    "total_wire_bytes": 185580,
+    "tokens_text_only": 6159,
+    "tokens_vision_tile": 1105,
+    "tokens_total_tile": 7264
+  },
+  "break_even_runs": {
+    "round_trips": 1,
+    "json_bytes": 1,
+    "total_wire_bytes": 1,
+    "tokens_text_only": 1,
+    "tokens_total_tile": 1
+  }
+}

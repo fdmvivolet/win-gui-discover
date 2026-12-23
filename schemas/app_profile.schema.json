@@ -1,0 +1,386 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Apartman36/win-ssh-gui/schemas/app_profile.schema.json",
+  "title": "win-ssh-gui App Capability Map Profile",
+  "description": "Versioned capability profile (profiles/<app>_<version>.json) describing discovered windows, menus, hotkeys, UIA controls, anchor fallback order, and parameterized macros.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "process", "version"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Profile schema version."
+    },
+    "process": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Normalized process name without .exe suffix (e.g. 'Notepad', 'AnyLogic')."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Application version string used in profile filename (e.g. '11.2410.21.0', '8.9.10')."
+    },
+    "display_name": {
+      "type": "string",
+      "description": "Human-readable application name."
+    },
+    "executable": {
+      "type": "string",
+      "description": "Optional executable path or filename."
+    },
+    "framework": {
+      "type": "string",
+      "description": "Detected UI framework (e.g. 'WinUI3', 'Win32', 'WPF', 'Eclipse/SWT', 'Electron', 'Qt')."
+    },
+    "locale": {
+      "type": "string",
+      "description": "UI locale observed during discovery (e.g. 'en-US', 'ru-RU')."
+    },
+    "generated_at": {
+      "type": "string",
+      "description": "ISO-8601 UTC timestamp of initial discovery."
+    },
+    "updated_at": {
+      "type": "string",
+      "description": "ISO-8601 UTC timestamp of last update."
+    },
+    "source_tool": {
+      "type": "string",
+      "description": "Tool/version that produced this profile (e.g. 'win-gui-discover/0.1.0 + win-ssh-gui/2.5.0')."
+    },
+    "notes": {
+      "type": "string",
+      "description": "Optional human notes or known UIA limitations."
+    },
+    "anchor_fallback_order": {
+      "type": "array",
+      "description": "Ordered preference for locating actions/elements when running macros.",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/anchor_type"
+      },
+      "default": ["api_cli", "hotkey", "uia", "relative_coords", "vision"]
+    },
+    "windows": {
+      "type": "array",
+      "description": "Known windows and dialogs belonging to the application.",
+      "items": {
+        "$ref": "#/$defs/window_entry"
+      },
+      "default": []
+    },
+    "menus": {
+      "type": "array",
+      "description": "Discovered top-level menu bars and dropdown menu items.",
+      "items": {
+        "$ref": "#/$defs/menu_entry"
+      },
+      "default": []
+    },
+    "hotkeys": {
+      "type": "object",
+      "description": "Map of semantic action name to hotkey combo string or detailed descriptor.",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "$ref": "#/$defs/hotkey_entry"
+          }
+        ]
+      },
+      "default": {}
+    },
+    "controls": {
+      "type": "array",
+      "description": "Discovered interactive UIA controls with optional accelerator/access keys and relative geometry.",
+      "items": {
+        "$ref": "#/$defs/control_entry"
+      },
+      "default": []
+    },
+    "macros": {
+      "type": "object",
+      "description": "Named parameterized workflows compiled into guarded win_gui_batch payloads.",
+      "additionalProperties": {
+        "$ref": "#/$defs/macro_entry"
+      },
+      "default": {}
+    }
+  },
+  "$defs": {
+    "anchor_type": {
+      "type": "string",
+      "enum": ["api_cli", "hotkey", "uia", "relative_coords", "vision"]
+    },
+    "source_type": {
+      "type": "string",
+      "enum": [
+        "win_gui_status",
+        "win_gui_uia",
+        "uia_direct",
+        "menu_walk",
+        "menu_label",
+        "pe_resource",
+        "config",
+        "manual",
+        "macro_verified"
+      ]
+    },
+    "rect": {
+      "type": "array",
+      "items": { "type": "integer" },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "Physical pixel bounds [x, y, width, height]."
+    },
+    "relative_rect": {
+      "type": "array",
+      "items": { "type": "number", "minimum": -1.0, "maximum": 2.0 },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "Window-relative bounds [rx, ry, rw, rh] normalized to target window [width, height]."
+    },
+    "window_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "title_regex": { "type": "string" },
+        "exclude_title": { "type": "string" },
+        "class_name": { "type": "string" },
+        "process": { "type": "string" },
+        "hwnd": { "type": "integer" },
+        "is_modal": { "type": "boolean" },
+        "maximized": { "type": "boolean" },
+        "minimized": { "type": "boolean" },
+        "rect": { "$ref": "#/$defs/rect" },
+        "source": { "$ref": "#/$defs/source_type" },
+        "confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+      }
+    },
+    "menu_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "clean_name": { "type": "string" },
+        "role": { "type": "string" },
+        "automation_id": { "type": "string" },
+        "access_key": { "type": "string" },
+        "accelerator_key": { "type": "string" },
+        "shortcut": { "type": "string" },
+        "path": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "enabled": { "type": "boolean" },
+        "destructive": { "type": "boolean" },
+        "skipped_reason": { "type": "string" },
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/menu_entry" }
+        },
+        "source": { "$ref": "#/$defs/source_type" },
+        "confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+      }
+    },
+    "hotkey_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["combo"],
+      "properties": {
+        "combo": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "menu_path": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "destructive": { "type": "boolean" },
+        "layout_sensitive": {
+          "type": "boolean",
+          "description": "True for bare single-key shortcuts (e.g. 't', 'g', '?') that break under non-Latin keyboard layouts like RU."
+        },
+        "source": { "$ref": "#/$defs/source_type" },
+        "confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "verified_at": { "type": "string" }
+      }
+    },
+    "control_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "automation_id": { "type": "string" },
+        "role": { "type": "string", "minLength": 1 },
+        "class_name": { "type": "string" },
+        "help_text": { "type": "string" },
+        "accelerator_key": { "type": "string" },
+        "access_key": { "type": "string" },
+        "shortcut": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "is_password": { "type": "boolean" },
+        "rect": { "$ref": "#/$defs/rect" },
+        "center": {
+          "type": "array",
+          "items": { "type": "integer" },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "relative_rect": { "$ref": "#/$defs/relative_rect" },
+        "window_id": { "type": "string" },
+        "destructive": { "type": "boolean" },
+        "layout_sensitive": {
+          "type": "boolean",
+          "description": "True for bare single-key shortcuts (e.g. 't', 'g', '?') that break under non-Latin keyboard layouts like RU."
+        },
+        "source": { "$ref": "#/$defs/source_type" },
+        "confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+      }
+    },
+    "macro_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "ping",
+            "status",
+            "shot",
+            "uia",
+            "wait_for",
+            "focus",
+            "click",
+            "click_uia",
+            "drag",
+            "scroll",
+            "type",
+            "key",
+            "clipboard",
+            "sleep",
+            "api_cli"
+          ]
+        },
+        "anchor": { "$ref": "#/$defs/anchor_type" },
+        "description": { "type": "string" },
+        "process": { "type": "string" },
+        "query": { "type": "string" },
+        "role": { "type": "string" },
+        "state": {
+          "type": "string",
+          "enum": ["focus", "maximize", "minimize", "restore", "close"]
+        },
+        "combo": { "type": "string" },
+        "text": { "type": "string" },
+        "mode": { "type": "string", "enum": ["get", "set"] },
+        "command": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "clear": { "type": "boolean" },
+        "paste": { "type": "boolean" },
+        "paste_delay_ms": { "type": "integer", "minimum": 50, "maximum": 1000 },
+        "press_enter": { "type": "boolean" },
+        "right": { "type": "boolean" },
+        "double": { "type": "boolean" },
+        "middle": { "type": "boolean" },
+        "x": { "type": "integer" },
+        "y": { "type": "integer" },
+        "x1": { "type": "integer" },
+        "y1": { "type": "integer" },
+        "x2": { "type": "integer" },
+        "y2": { "type": "integer" },
+        "relative_coords": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "delta": { "type": "integer" },
+        "delta_x": { "type": "integer" },
+        "uia_index": { "type": "integer", "minimum": 0 },
+        "annotation_id": { "type": "string" },
+        "ms": { "type": "integer", "minimum": 0, "maximum": 15000 },
+        "wait_ms": { "type": "integer", "minimum": 0, "maximum": 15000 },
+        "timeout_ms": { "type": "integer", "minimum": 200, "maximum": 30000 },
+        "poll_ms": { "type": "integer", "minimum": 50, "maximum": 2000 },
+        "expect_process": { "type": "string" },
+        "expect_window": { "type": "string" },
+        "expect_active_window": { "type": "string" },
+        "expect_uia_text": { "type": "string" },
+        "exclude_title": {
+          "type": "string",
+          "description": "Negative title substring hint for SPA transitions (win-ssh-gui v2.5.0 does not enforce natively; surfaced in step_map + warning)."
+        },
+        "title_regex": {
+          "type": "string",
+          "description": "Regex title hint for SPA transitions (win-ssh-gui v2.5.0 does not enforce natively; surfaced in step_map + warning)."
+        },
+        "layout_sensitive": {
+          "type": "boolean",
+          "description": "Marks a bare hotkey step as sensitive to active keyboard layout (e.g. RU vs EN)."
+        },
+        "verify": { "type": "string" },
+        "window_title": { "type": "string" },
+        "active_window": { "type": "string" },
+        "uia_text": { "type": "string" },
+        "frame_change": { "type": "boolean" },
+        "optional": { "type": "boolean" },
+        "destructive": { "type": "boolean" },
+        "fallbacks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/macro_step" }
+        }
+      }
+    },
+    "macro_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps"],
+      "properties": {
+        "description": { "type": "string" },
+        "params": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "uniqueItems": true,
+          "default": []
+        },
+        "param_defaults": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "default": {}
+        },
+        "anchor_fallback_order": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/anchor_type" }
+        },
+        "destructive": { "type": "boolean", "default": false },
+        "require_confirm": { "type": "boolean", "default": false },
+        "verified_at": { "type": "string" },
+        "version_verified": { "type": "string" },
+        "post_condition": { "type": "string" },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/macro_step" }
+        }
+      }
+    }
+  }
+}

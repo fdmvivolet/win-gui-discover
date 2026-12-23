@@ -1,0 +1,1387 @@
+{
+  "schema_version": "1.0",
+  "process": "Notepad",
+  "version": "11.2607.14.0",
+  "display_name": "Notepad",
+  "generated_at": "2026-12-23T14:56:55Z",
+  "updated_at": "2026-12-23T14:56:55Z",
+  "source_tool": "win-gui-discover/0.1.0 + win-ssh-gui/2.5.0",
+  "anchor_fallback_order": [
+    "api_cli",
+    "hotkey",
+    "uia",
+    "relative_coords",
+    "vision"
+  ],
+  "windows": [
+    {
+      "id": "main",
+      "title": "Untitled - Notepad",
+      "process": "Notepad",
+      "source": "win_gui_status",
+      "confidence": 1.0,
+      "class_name": "Notepad",
+      "maximized": false,
+      "minimized": false,
+      "rect": [
+        167,
+        0,
+        1689,
+        1013
+      ]
+    }
+  ],
+  "menus": [
+    {
+      "name": "File",
+      "clean_name": "File",
+      "role": "MenuItem",
+      "path": [
+        "File"
+      ],
+      "source": "menu_walk",
+      "confidence": 0.9,
+      "items": [
+        {
+          "name": "New tab",
+          "clean_name": "New tab",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "New tab"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+N",
+          "accelerator_key": "Ctrl+N",
+          "shortcut": "Ctrl+N",
+          "enabled": true
+        },
+        {
+          "name": "New window",
+          "clean_name": "New window",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "New window"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+W",
+          "accelerator_key": "Ctrl+Shift+N",
+          "shortcut": "Ctrl+Shift+N",
+          "enabled": true
+        },
+        {
+          "name": "New Markdown tab",
+          "clean_name": "New Markdown tab",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "New Markdown tab"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+M",
+          "enabled": true
+        },
+        {
+          "name": "Open",
+          "clean_name": "Open",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Open"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+O",
+          "accelerator_key": "Ctrl+O",
+          "shortcut": "Ctrl+O",
+          "enabled": true
+        },
+        {
+          "name": "Recent",
+          "clean_name": "Recent",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Recent"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+R",
+          "enabled": true
+        },
+        {
+          "name": "Save",
+          "clean_name": "Save",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Save"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+S",
+          "accelerator_key": "Ctrl+S",
+          "shortcut": "Ctrl+S",
+          "enabled": true
+        },
+        {
+          "name": "Save as",
+          "clean_name": "Save as",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Save as"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+A",
+          "accelerator_key": "Ctrl+Shift+S",
+          "shortcut": "Ctrl+Shift+S",
+          "enabled": true
+        },
+        {
+          "name": "Save all",
+          "clean_name": "Save all",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Save all"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+L",
+          "accelerator_key": "Ctrl+Alt+S",
+          "shortcut": "Ctrl+Alt+S",
+          "enabled": true
+        },
+        {
+          "name": "Page setup",
+          "clean_name": "Page setup",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Page setup"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+U",
+          "enabled": true
+        },
+        {
+          "name": "Print",
+          "clean_name": "Print",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Print"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+P",
+          "accelerator_key": "Ctrl+P",
+          "shortcut": "Ctrl+P",
+          "enabled": true
+        },
+        {
+          "name": "Close tab",
+          "clean_name": "Close tab",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Close tab"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+C",
+          "accelerator_key": "Ctrl+W",
+          "shortcut": "Ctrl+W",
+          "enabled": true
+        },
+        {
+          "name": "Close window",
+          "clean_name": "Close window",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Close window"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+E",
+          "accelerator_key": "Ctrl+Shift+W",
+          "shortcut": "Ctrl+Shift+W",
+          "enabled": true,
+          "destructive": true,
+          "skipped_reason": "matches destructive deny-list rule 'exit_logout'"
+        },
+        {
+          "name": "Exit",
+          "clean_name": "Exit",
+          "role": "MenuItem",
+          "path": [
+            "File",
+            "Exit"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+X",
+          "enabled": true,
+          "destructive": true,
+          "skipped_reason": "matches destructive deny-list rule 'exit_logout'"
+        }
+      ],
+      "automation_id": "File",
+      "access_key": "Alt+F",
+      "enabled": true
+    },
+    {
+      "name": "Edit",
+      "clean_name": "Edit",
+      "role": "MenuItem",
+      "path": [
+        "Edit"
+      ],
+      "source": "menu_walk",
+      "confidence": 0.9,
+      "items": [
+        {
+          "name": "Undo",
+          "clean_name": "Undo",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Undo"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+U",
+          "accelerator_key": "Ctrl+Z",
+          "shortcut": "Ctrl+Z",
+          "enabled": false
+        },
+        {
+          "name": "Cut",
+          "clean_name": "Cut",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Cut"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+T",
+          "accelerator_key": "Ctrl+X",
+          "shortcut": "Ctrl+X",
+          "enabled": false
+        },
+        {
+          "name": "Copy",
+          "clean_name": "Copy",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Copy"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+C",
+          "accelerator_key": "Ctrl+C",
+          "shortcut": "Ctrl+C",
+          "enabled": false
+        },
+        {
+          "name": "Paste",
+          "clean_name": "Paste",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Paste"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+P",
+          "accelerator_key": "Ctrl+V",
+          "shortcut": "Ctrl+V",
+          "enabled": true
+        },
+        {
+          "name": "Delete",
+          "clean_name": "Delete",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Delete"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+L",
+          "accelerator_key": "Delete",
+          "shortcut": "Delete",
+          "enabled": false,
+          "destructive": true,
+          "skipped_reason": "matches destructive deny-list rule 'delete'"
+        },
+        {
+          "name": "Clear formatting",
+          "clean_name": "Clear formatting",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Clear formatting"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+M",
+          "enabled": true
+        },
+        {
+          "name": "Search with Bing",
+          "clean_name": "Search with Bing",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Search with Bing"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+E",
+          "accelerator_key": "Ctrl+E",
+          "shortcut": "Ctrl+E",
+          "enabled": false
+        },
+        {
+          "name": "Find",
+          "clean_name": "Find",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Find"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+F",
+          "accelerator_key": "Ctrl+F",
+          "shortcut": "Ctrl+F",
+          "enabled": false
+        },
+        {
+          "name": "Find next",
+          "clean_name": "Find next",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Find next"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+N",
+          "accelerator_key": "F3",
+          "shortcut": "F3",
+          "enabled": false
+        },
+        {
+          "name": "Find previous",
+          "clean_name": "Find previous",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Find previous"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+V",
+          "accelerator_key": "Shift+F3",
+          "shortcut": "Shift+F3",
+          "enabled": false
+        },
+        {
+          "name": "Replace",
+          "clean_name": "Replace",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Replace"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+R",
+          "accelerator_key": "Ctrl+H",
+          "shortcut": "Ctrl+H",
+          "enabled": false
+        },
+        {
+          "name": "Go to",
+          "clean_name": "Go to",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Go to"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+G",
+          "accelerator_key": "Ctrl+G",
+          "shortcut": "Ctrl+G",
+          "enabled": true
+        },
+        {
+          "name": "Select all",
+          "clean_name": "Select all",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Select all"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+A",
+          "accelerator_key": "Ctrl+A",
+          "shortcut": "Ctrl+A",
+          "enabled": true
+        },
+        {
+          "name": "Time/Date",
+          "clean_name": "Time/Date",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Time/Date"
+          ],
+          "source": "uia_direct",
+          "confidence": 0.95,
+          "access_key": "Alt+D",
+          "accelerator_key": "F5",
+          "shortcut": "F5",
+          "enabled": true
+        },
+        {
+          "name": "Font",
+          "clean_name": "Font",
+          "role": "MenuItem",
+          "path": [
+            "Edit",
+            "Font"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+O",
+          "enabled": true
+        }
+      ],
+      "automation_id": "Edit",
+      "access_key": "Alt+E",
+      "enabled": true
+    },
+    {
+      "name": "View",
+      "clean_name": "View",
+      "role": "MenuItem",
+      "path": [
+        "View"
+      ],
+      "source": "menu_walk",
+      "confidence": 0.9,
+      "items": [
+        {
+          "name": "Zoom",
+          "clean_name": "Zoom",
+          "role": "MenuItem",
+          "path": [
+            "View",
+            "Zoom"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+Z",
+          "enabled": true
+        },
+        {
+          "name": "Status bar",
+          "clean_name": "Status bar",
+          "role": "MenuItem",
+          "path": [
+            "View",
+            "Status bar"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+S",
+          "enabled": true
+        },
+        {
+          "name": "Word wrap",
+          "clean_name": "Word wrap",
+          "role": "MenuItem",
+          "path": [
+            "View",
+            "Word wrap"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+W",
+          "enabled": true
+        },
+        {
+          "name": "Markdown",
+          "clean_name": "Markdown",
+          "role": "MenuItem",
+          "path": [
+            "View",
+            "Markdown"
+          ],
+          "source": "menu_walk",
+          "confidence": 0.85,
+          "access_key": "Alt+V",
+          "enabled": false
+        }
+      ],
+      "automation_id": "View",
+      "access_key": "Alt+V",
+      "enabled": true
+    }
+  ],
+  "hotkeys": {
+    "bold": {
+      "combo": "Ctrl+B",
+      "description": "Bold",
+      "source": "menu_label",
+      "confidence": 0.8
+    },
+    "italic": {
+      "combo": "Ctrl+I",
+      "description": "Italic",
+      "source": "menu_label",
+      "confidence": 0.8
+    },
+    "strikethrough": {
+      "combo": "Ctrl+Shift+X",
+      "description": "Strikethrough",
+      "source": "menu_label",
+      "confidence": 0.8
+    },
+    "link": {
+      "combo": "Ctrl+K",
+      "description": "Link",
+      "source": "menu_label",
+      "confidence": 0.8
+    },
+    "clear_formatting": {
+      "combo": "Ctrl+Space",
+      "description": "Clear formatting",
+      "source": "menu_label",
+      "confidence": 0.8
+    },
+    "new_tab": {
+      "combo": "Ctrl+N",
+      "description": "File -> New tab",
+      "menu_path": [
+        "File",
+        "New tab"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "new_window": {
+      "combo": "Ctrl+Shift+N",
+      "description": "File -> New window",
+      "menu_path": [
+        "File",
+        "New window"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "open": {
+      "combo": "Ctrl+O",
+      "description": "File -> Open",
+      "menu_path": [
+        "File",
+        "Open"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "save": {
+      "combo": "Ctrl+S",
+      "description": "File -> Save",
+      "menu_path": [
+        "File",
+        "Save"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "save_as": {
+      "combo": "Ctrl+Shift+S",
+      "description": "File -> Save as",
+      "menu_path": [
+        "File",
+        "Save as"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "save_all": {
+      "combo": "Ctrl+Alt+S",
+      "description": "File -> Save all",
+      "menu_path": [
+        "File",
+        "Save all"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "print": {
+      "combo": "Ctrl+P",
+      "description": "File -> Print",
+      "menu_path": [
+        "File",
+        "Print"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "close_tab": {
+      "combo": "Ctrl+W",
+      "description": "File -> Close tab",
+      "menu_path": [
+        "File",
+        "Close tab"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "close_window": {
+      "combo": "Ctrl+Shift+W",
+      "description": "File -> Close window",
+      "menu_path": [
+        "File",
+        "Close window"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "destructive": true
+    },
+    "undo": {
+      "combo": "Ctrl+Z",
+      "description": "Edit -> Undo",
+      "menu_path": [
+        "Edit",
+        "Undo"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "cut": {
+      "combo": "Ctrl+X",
+      "description": "Edit -> Cut",
+      "menu_path": [
+        "Edit",
+        "Cut"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "copy": {
+      "combo": "Ctrl+C",
+      "description": "Edit -> Copy",
+      "menu_path": [
+        "Edit",
+        "Copy"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "paste": {
+      "combo": "Ctrl+V",
+      "description": "Edit -> Paste",
+      "menu_path": [
+        "Edit",
+        "Paste"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "delete": {
+      "combo": "Delete",
+      "description": "Edit -> Delete",
+      "menu_path": [
+        "Edit",
+        "Delete"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "destructive": true
+    },
+    "search_with_bing": {
+      "combo": "Ctrl+E",
+      "description": "Edit -> Search with Bing",
+      "menu_path": [
+        "Edit",
+        "Search with Bing"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "find": {
+      "combo": "Ctrl+F",
+      "description": "Edit -> Find",
+      "menu_path": [
+        "Edit",
+        "Find"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "find_next": {
+      "combo": "F3",
+      "description": "Edit -> Find next",
+      "menu_path": [
+        "Edit",
+        "Find next"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "find_previous": {
+      "combo": "Shift+F3",
+      "description": "Edit -> Find previous",
+      "menu_path": [
+        "Edit",
+        "Find previous"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "replace": {
+      "combo": "Ctrl+H",
+      "description": "Edit -> Replace",
+      "menu_path": [
+        "Edit",
+        "Replace"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "go_to": {
+      "combo": "Ctrl+G",
+      "description": "Edit -> Go to",
+      "menu_path": [
+        "Edit",
+        "Go to"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "select_all": {
+      "combo": "Ctrl+A",
+      "description": "Edit -> Select all",
+      "menu_path": [
+        "Edit",
+        "Select all"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    },
+    "time_date": {
+      "combo": "F5",
+      "description": "Edit -> Time/Date",
+      "menu_path": [
+        "Edit",
+        "Time/Date"
+      ],
+      "source": "uia_direct",
+      "confidence": 0.95
+    }
+  },
+  "controls": [
+    {
+      "role": "Document",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "id": "text_editor",
+      "name": "Text editor",
+      "class_name": "RichEditD2DPT",
+      "enabled": true,
+      "rect": [
+        168,
+        93,
+        1687,
+        919
+      ],
+      "relative_rect": [
+        0.0006,
+        0.0918,
+        0.9988,
+        0.9072
+      ]
+    },
+    {
+      "role": "Tab",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "Tabs",
+      "id": "Tabs",
+      "class_name": "Microsoft.UI.Xaml.Controls.TabView",
+      "enabled": true,
+      "rect": [
+        218,
+        12,
+        1414,
+        40
+      ],
+      "relative_rect": [
+        0.0302,
+        0.0118,
+        0.8372,
+        0.0395
+      ]
+    },
+    {
+      "role": "MenuBar",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "MenuBar",
+      "id": "MenuBar",
+      "enabled": true,
+      "rect": [
+        168,
+        52,
+        199,
+        40
+      ],
+      "relative_rect": [
+        0.0006,
+        0.0513,
+        0.1178,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "id": "headings",
+      "name": "Headings",
+      "class_name": "Microsoft.UI.Xaml.Controls.DropDownButton",
+      "access_key": "Alt+H",
+      "enabled": true,
+      "rect": [
+        805,
+        52,
+        71,
+        40
+      ],
+      "relative_rect": [
+        0.3777,
+        0.0513,
+        0.042,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "id": "lists",
+      "name": "Lists",
+      "class_name": "Microsoft.UI.Xaml.Controls.DropDownButton",
+      "access_key": "Alt+L",
+      "enabled": true,
+      "rect": [
+        876,
+        52,
+        71,
+        40
+      ],
+      "relative_rect": [
+        0.4198,
+        0.0513,
+        0.042,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "id": "bold",
+      "name": "Bold (Ctrl+B)",
+      "class_name": "ToggleButton",
+      "access_key": "Alt+B",
+      "shortcut": "Ctrl+B",
+      "enabled": true,
+      "rect": [
+        947,
+        52,
+        40,
+        40
+      ],
+      "relative_rect": [
+        0.4618,
+        0.0513,
+        0.0237,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "id": "italic",
+      "name": "Italic (Ctrl+I)",
+      "class_name": "ToggleButton",
+      "access_key": "Alt+I",
+      "shortcut": "Ctrl+I",
+      "enabled": true,
+      "rect": [
+        987,
+        52,
+        40,
+        40
+      ],
+      "relative_rect": [
+        0.4855,
+        0.0513,
+        0.0237,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "id": "strikethrough",
+      "name": "Strikethrough (Ctrl+Shift+X)",
+      "class_name": "ToggleButton",
+      "access_key": "Alt+G",
+      "shortcut": "Ctrl+Shift+X",
+      "enabled": true,
+      "rect": [
+        1027,
+        52,
+        40,
+        40
+      ],
+      "relative_rect": [
+        0.5092,
+        0.0513,
+        0.0237,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "id": "link",
+      "name": "Link (Ctrl+K)",
+      "class_name": "ToggleButton",
+      "access_key": "Alt+K",
+      "shortcut": "Ctrl+K",
+      "enabled": true,
+      "rect": [
+        1067,
+        52,
+        40,
+        40
+      ],
+      "relative_rect": [
+        0.5329,
+        0.0513,
+        0.0237,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "id": "table",
+      "name": "Table",
+      "class_name": "Microsoft.UI.Xaml.Controls.DropDownButton",
+      "access_key": "Alt+T",
+      "enabled": true,
+      "rect": [
+        1107,
+        52,
+        71,
+        40
+      ],
+      "relative_rect": [
+        0.5565,
+        0.0513,
+        0.042,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "id": "clear_formatting",
+      "name": "Clear formatting (Ctrl+Space)",
+      "class_name": "ToggleButton",
+      "access_key": "Alt+C",
+      "shortcut": "Ctrl+Space",
+      "enabled": true,
+      "rect": [
+        1178,
+        52,
+        40,
+        40
+      ],
+      "relative_rect": [
+        0.5986,
+        0.0513,
+        0.0237,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "RewriteDropDownButton",
+      "id": "RewriteDropDownButton",
+      "name": "Writing tools",
+      "class_name": "Microsoft.UI.Xaml.Controls.DropDownButton",
+      "access_key": "Alt+R",
+      "enabled": true,
+      "rect": [
+        1645,
+        52,
+        71,
+        40
+      ],
+      "relative_rect": [
+        0.8751,
+        0.0513,
+        0.042,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "FREButton",
+      "id": "FREButton",
+      "name": "What's new",
+      "class_name": "Button",
+      "access_key": "Alt+P",
+      "enabled": true,
+      "rect": [
+        1721,
+        53,
+        37,
+        38
+      ],
+      "relative_rect": [
+        0.9201,
+        0.0523,
+        0.0219,
+        0.0375
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "AvatarButton",
+      "id": "AvatarButton",
+      "name": "User avatar",
+      "class_name": "Button",
+      "access_key": "Alt+U",
+      "enabled": true,
+      "rect": [
+        1763,
+        52,
+        38,
+        40
+      ],
+      "relative_rect": [
+        0.9449,
+        0.0513,
+        0.0225,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "SettingsButton",
+      "id": "SettingsButton",
+      "name": "Settings",
+      "class_name": "Button",
+      "access_key": "Alt+S",
+      "enabled": true,
+      "rect": [
+        1807,
+        52,
+        38,
+        40
+      ],
+      "relative_rect": [
+        0.971,
+        0.0513,
+        0.0225,
+        0.0395
+      ]
+    },
+    {
+      "role": "List",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "TabListView",
+      "id": "TabListView",
+      "class_name": "ListView",
+      "enabled": true,
+      "rect": [
+        220,
+        12,
+        1366,
+        40
+      ],
+      "relative_rect": [
+        0.0314,
+        0.0118,
+        0.8088,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "AddButton",
+      "id": "AddButton",
+      "name": "Add New Tab",
+      "class_name": "Button",
+      "enabled": true,
+      "rect": [
+        1591,
+        19,
+        40,
+        30
+      ],
+      "relative_rect": [
+        0.8431,
+        0.0188,
+        0.0237,
+        0.0296
+      ]
+    },
+    {
+      "role": "MenuItem",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "File",
+      "id": "File",
+      "name": "File",
+      "class_name": "Microsoft.UI.Xaml.Controls.MenuBarItem",
+      "access_key": "Alt+F",
+      "enabled": true,
+      "rect": [
+        173,
+        52,
+        52,
+        40
+      ],
+      "relative_rect": [
+        0.0036,
+        0.0513,
+        0.0308,
+        0.0395
+      ]
+    },
+    {
+      "role": "MenuItem",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "Edit",
+      "id": "Edit",
+      "name": "Edit",
+      "class_name": "Microsoft.UI.Xaml.Controls.MenuBarItem",
+      "access_key": "Alt+E",
+      "enabled": true,
+      "rect": [
+        235,
+        52,
+        55,
+        40
+      ],
+      "relative_rect": [
+        0.0403,
+        0.0513,
+        0.0326,
+        0.0395
+      ]
+    },
+    {
+      "role": "MenuItem",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "View",
+      "id": "View",
+      "name": "View",
+      "class_name": "Microsoft.UI.Xaml.Controls.MenuBarItem",
+      "access_key": "Alt+V",
+      "enabled": true,
+      "rect": [
+        300,
+        52,
+        62,
+        40
+      ],
+      "relative_rect": [
+        0.0787,
+        0.0513,
+        0.0367,
+        0.0395
+      ]
+    },
+    {
+      "role": "Button",
+      "source": "uia_direct",
+      "confidence": 0.95,
+      "window_id": "main",
+      "automation_id": "CloseButton",
+      "id": "CloseButton",
+      "name": "Close Tab",
+      "class_name": "Button",
+      "enabled": true,
+      "rect": [
+        1484,
+        17,
+        40,
+        30
+      ],
+      "relative_rect": [
+        0.7798,
+        0.0168,
+        0.0237,
+        0.0296
+      ]
+    }
+  ],
+  "macros": {
+    "open_file_dialog": {
+      "description": "Focus Notepad, open the File Open dialog via Ctrl+O, verify it appears, and dismiss safely with Esc.",
+      "params": [],
+      "steps": [
+        {
+          "action": "focus",
+          "process": "Notepad",
+          "description": "Focus Notepad main window"
+        },
+        {
+          "action": "key",
+          "anchor": "hotkey",
+          "combo": "Ctrl+O",
+          "expect_window": "Open",
+          "timeout_ms": 3000,
+          "description": "Open file dialog via hotkey",
+          "fallbacks": [
+            {
+              "action": "click_uia",
+              "anchor": "uia",
+              "query": "File",
+              "role": "MenuItem"
+            }
+          ]
+        },
+        {
+          "action": "key",
+          "anchor": "hotkey",
+          "combo": "Esc",
+          "wait_ms": 200,
+          "description": "Dismiss Open dialog"
+        }
+      ],
+      "post_condition": "active_window:Notepad"
+    },
+    "find_text": {
+      "description": "Open Find bar in Notepad and enter a search query (parameterized macro example).",
+      "params": [
+        "query"
+      ],
+      "steps": [
+        {
+          "action": "focus",
+          "process": "Notepad"
+        },
+        {
+          "action": "key",
+          "anchor": "hotkey",
+          "combo": "Ctrl+F",
+          "expect_uia_text": "Find",
+          "timeout_ms": 3000
+        },
+        {
+          "action": "type",
+          "anchor": "uia",
+          "text": "{query}",
+          "clear": true,
+          "wait_ms": 150
+        }
+      ]
+    },
+    "open_model_file": {
+      "description": "Template showing parameterized path substitution ({path}, {basename}) via Ctrl+O.",
+      "params": [
+        "path"
+      ],
+      "steps": [
+        {
+          "action": "focus",
+          "process": "Notepad"
+        },
+        {
+          "action": "key",
+          "anchor": "hotkey",
+          "combo": "Ctrl+O",
+          "expect_window": "Open",
+          "timeout_ms": 3000
+        },
+        {
+          "action": "type",
+          "anchor": "uia",
+          "text": "{path}",
+          "press_enter": true,
+          "verify": "window_title_contains:{basename}",
+          "timeout_ms": 4000
+        }
+      ]
+    }
+  },
+  "executable": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsNotepad_11.2607.14.0_x64__8wekyb3d8bbwe\\Notepad\\Notepad.exe",
+  "framework": "Win32 + WinUI3/XAML",
+  "locale": "en-US",
+  "notes": "Captured live from Windows 11 Notepad 11.2607.14.0 via win-ssh-gui v2.5.0 + UIAutomationClient probe. Personal open-tab TabItem/Text elements were omitted."
+}

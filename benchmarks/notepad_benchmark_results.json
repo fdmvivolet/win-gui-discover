@@ -1,0 +1,511 @@
+{
+  "meta": {
+    "app": "Microsoft.WindowsNotepad",
+    "version": "11.2607.14.0",
+    "os": "Windows 11 Build 26100 (1920x1080, dpi=120)",
+    "win_ssh_gui_version": "2.5.0",
+    "methodology": {
+      "text_tokens": "ceil(chars / 4) and ceil(utf8_bytes / 4) over exact live JSON responses",
+      "vision_tokens_tile": "ceil(w/512) * ceil(h/512) * 170 + 85 (OpenAI high-detail tile formula)",
+      "vision_tokens_area": "ceil((w * h) / 750) (area-based vision token formula)",
+      "baseline_note": "Mode A excludes the real focus-drift element_not_found retry (req_id 0863705f..., +35 ms) to keep the comparison conservative. Task 2 uses Go To (Ctrl+G) because Find (Ctrl+F) is disabled on an empty Untitled tab (our wait_for guard aborted safely in 3428 ms without typing into the document).",
+      "probe_note": "Direct UIAutomationClient probes run locally inside win_gui_discover; their raw JSON is NOT sent to the LLM."
+    }
+  },
+  "tasks": {
+    "task1_open_dialog_esc": {
+      "baseline": {
+        "calls": 7,
+        "exec_ms": 1755.0,
+        "json_chars": 13686,
+        "json_bytes": 13831,
+        "screenshots": 2,
+        "shot_bytes": 70112,
+        "total_wire_bytes": 83943,
+        "tokens_text_only_chars_div4": 3422,
+        "tokens_text_only_bytes_div4": 3458,
+        "tokens_vision_tile": 2210,
+        "tokens_vision_area": 2622,
+        "tokens_total_tile": 5632,
+        "tokens_total_area": 6044
+      },
+      "parsed": {
+        "calls": 1,
+        "exec_ms": 786.0,
+        "json_chars": 562,
+        "json_bytes": 562,
+        "screenshots": 0,
+        "shot_bytes": 0,
+        "total_wire_bytes": 562,
+        "tokens_text_only_chars_div4": 141,
+        "tokens_text_only_bytes_div4": 141,
+        "tokens_vision_tile": 0,
+        "tokens_vision_area": 0,
+        "tokens_total_tile": 141,
+        "tokens_total_area": 141
+      },
+      "saved_pct": {
+        "calls": 85.7,
+        "exec_ms": 55.2,
+        "json_bytes": 95.9,
+        "total_wire_bytes": 99.3,
+        "tokens_text_only": 95.9,
+        "tokens_total_tile": 97.5
+      }
+    },
+    "task2_goto_line_type_esc": {
+      "baseline": {
+        "calls": 4,
+        "exec_ms": 2526.0,
+        "json_chars": 13414,
+        "json_bytes": 13504,
+        "screenshots": 2,
+        "shot_bytes": 115787,
+        "total_wire_bytes": 129291,
+        "tokens_text_only_chars_div4": 3354,
+        "tokens_text_only_bytes_div4": 3376,
+        "tokens_vision_tile": 2890,
+        "tokens_vision_area": 4564,
+        "tokens_total_tile": 6244,
+        "tokens_total_area": 7918
+      },
+      "parsed": {
+        "calls": 1,
+        "exec_ms": 929.0,
+        "json_chars": 504,
+        "json_bytes": 504,
+        "screenshots": 0,
+        "shot_bytes": 0,
+        "total_wire_bytes": 504,
+        "tokens_text_only_chars_div4": 126,
+        "tokens_text_only_bytes_div4": 126,
+        "tokens_vision_tile": 0,
+        "tokens_vision_area": 0,
+        "tokens_total_tile": 126,
+        "tokens_total_area": 126
+      },
+      "saved_pct": {
+        "calls": 75.0,
+        "exec_ms": 63.2,
+        "json_bytes": 96.3,
+        "total_wire_bytes": 99.6,
+        "tokens_text_only": 96.2,
+        "tokens_total_tile": 98.0
+      }
+    },
+    "task3_lookup_save_as_hotkey": {
+      "baseline": {
+        "calls": 4,
+        "exec_ms": 1682.0,
+        "json_chars": 12479,
+        "json_bytes": 12569,
+        "screenshots": 1,
+        "shot_bytes": 40464,
+        "total_wire_bytes": 53033,
+        "tokens_text_only_chars_div4": 3120,
+        "tokens_text_only_bytes_div4": 3143,
+        "tokens_vision_tile": 1105,
+        "tokens_vision_area": 1311,
+        "tokens_total_tile": 4225,
+        "tokens_total_area": 4431
+      },
+      "parsed": {
+        "calls": 0,
+        "exec_ms": 0.003,
+        "json_chars": 27,
+        "json_bytes": 27,
+        "screenshots": 0,
+        "shot_bytes": 0,
+        "total_wire_bytes": 27,
+        "tokens_text_only_chars_div4": 7,
+        "tokens_text_only_bytes_div4": 7,
+        "tokens_vision_tile": 0,
+        "tokens_vision_area": 0,
+        "tokens_total_tile": 7,
+        "tokens_total_area": 7
+      },
+      "saved_pct": {
+        "calls": 100.0,
+        "exec_ms": 100.0,
+        "json_bytes": 99.8,
+        "total_wire_bytes": 99.9,
+        "tokens_text_only": 99.8,
+        "tokens_total_tile": 99.8
+      }
+    },
+    "task4_open_model_file_dry_run": {
+      "ok": true,
+      "compile_ms": 12.876,
+      "compiled_steps": 6,
+      "payload_bytes": 512,
+      "response_bytes": 2324
+    }
+  },
+  "totals_tasks_1_to_3": {
+    "baseline": {
+      "calls": 15,
+      "exec_ms": 5963.0,
+      "json_chars": 39579,
+      "json_bytes": 39904,
+      "screenshots": 5,
+      "shot_bytes": 226363,
+      "total_wire_bytes": 266267,
+      "tokens_text_only_chars_div4": 9896,
+      "tokens_text_only_bytes_div4": 9977,
+      "tokens_vision_tile": 6205,
+      "tokens_vision_area": 8497,
+      "tokens_total_tile": 16101,
+      "tokens_total_area": 18393
+    },
+    "parsed": {
+      "calls": 2,
+      "exec_ms": 1715.0,
+      "json_chars": 1093,
+      "json_bytes": 1093,
+      "screenshots": 0,
+      "shot_bytes": 0,
+      "total_wire_bytes": 1093,
+      "tokens_text_only_chars_div4": 274,
+      "tokens_text_only_bytes_div4": 274,
+      "tokens_vision_tile": 0,
+      "tokens_vision_area": 0,
+      "tokens_total_tile": 274,
+      "tokens_total_area": 274
+    },
+    "saved_pct": {
+      "calls": 86.7,
+      "exec_ms": 71.2,
+      "json_bytes": 97.3,
+      "total_wire_bytes": 99.6,
+      "tokens_text_only": 97.2,
+      "tokens_total_tile": 98.3,
+      "tokens_total_area": 98.5
+    }
+  },
+  "amortization": {
+    "discover_llm_calls": 5,
+    "discover_exec_ms": 2696.0,
+    "discover_local_probe_ms": 2680,
+    "discover_total_time_ms": 5376.0,
+    "discover_json_bytes": 40985,
+    "discover_local_probe_bytes_not_sent_to_llm": 116717,
+    "discover_tokens_text_only_chars_div4": 10143,
+    "discover_screenshots": 0,
+    "break_even_runs_round_trips": 1,
+    "break_even_runs_json_bytes": 2,
+    "break_even_runs_total_wire_bytes": 1,
+    "break_even_runs_tokens_text_only": 2,
+    "break_even_runs_tokens_with_vision_tile": 1,
+    "session_profile_get_bytes": 31187,
+    "session_profile_get_tokens_approx": 7797,
+    "session_profile_query_hotkey_bytes": 251,
+    "session_profile_query_hotkey_tokens_approx": 63
+  },
+  "local_profile_metrics": {
+    "profile_path": "profiles/notepad_11.2607.14.0.json",
+    "profile_chars": 31187,
+    "profile_bytes": 31187,
+    "profile_get_tokens_approx": 7797,
+    "profile_query_save_as_bytes": 251,
+    "profile_query_save_as_tokens_approx": 63,
+    "profile_query_save_as_ms": 0.0126,
+    "load_ms": 13.162,
+    "hotkey_save_as": "Ctrl+Shift+S",
+    "hotkey_lookup_ms": 0.003,
+    "open_file_dialog_compile_ms": 12.124,
+    "open_model_file_dry_run": {
+      "ok": true,
+      "compile_ms": 12.876,
+      "compiled_steps": 6,
+      "payload_bytes": 512,
+      "response_bytes": 2324
+    },
+    "open_file_dialog_payload_bytes": 488
+  },
+  "live_non_intrusive_printwindow": {
+    "shot_1": {
+      "req_id": "12562c5fc73243c88c1458d0fde3f59b",
+      "exec_ms": 65,
+      "json_chars": 960,
+      "json_bytes": 961,
+      "shot_bytes": 27930,
+      "shot_size": [
+        1280,
+        767
+      ]
+    },
+    "shot_2": {
+      "req_id": "99f95b804c7849e492771aafd267bbb3",
+      "exec_ms": 62,
+      "json_chars": 960,
+      "json_bytes": 961,
+      "shot_bytes": 27930,
+      "shot_size": [
+        1280,
+        767
+      ]
+    },
+    "focus_stolen": false
+  },
+  "find_guard_safety_check": {
+    "req_id": "5e437cf51242477895002ced295af6bf",
+    "exec_ms": 3428,
+    "json_chars": 796,
+    "json_bytes": 796,
+    "shot_bytes": 0,
+    "shot_size": null,
+    "note": "wait_timeout on disabled Find menu item (Untitled empty); stopped before typing"
+  },
+  "concurrency_stress_test": {
+    "ok": true,
+    "errors": [],
+    "parallel_phase_ms": 31.88,
+    "exclusive_phase_ms": 106.21,
+    "max_concurrent_readers": 4,
+    "max_concurrent_writers": 1,
+    "batches_strictly_paired": true,
+    "batch_events": [
+      "batch_start",
+      "batch_end",
+      "batch_start",
+      "batch_end"
+    ],
+    "pasted_payloads": [
+      "SLOT_PAYLOAD_1",
+      "SLOT_PAYLOAD_2"
+    ],
+    "clipboard_after": "USER_ORIGINAL_CLIPBOARD",
+    "clipboard_preserved": true,
+    "metrics": {
+      "parallel_calls": 8,
+      "exclusive_calls": 14,
+      "max_concurrent_readers": 4,
+      "max_concurrent_writers": 1,
+      "contention_waits": 3,
+      "total_wait_ms": 179.025,
+      "clipboard_ops": 2,
+      "clipboard_restores": 2,
+      "clipboard_restore_failures": 0,
+      "active_readers": 0,
+      "writer_active": false,
+      "writer_agent": "",
+      "waiting_writers": 0,
+      "clipboard_slot_count": 2
+    }
+  },
+  "live_calls_raw": {
+    "status": {
+      "req_id": "63f4d620ba8c4d589006bbb305b64f46",
+      "exec_ms": 2,
+      "json_chars": 3360,
+      "json_bytes": 3415,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "focus_notepad": {
+      "req_id": "69512cdd19034d8ab08acd12dcc7c4b1",
+      "exec_ms": 207,
+      "json_chars": 679,
+      "json_bytes": 679,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "shot_notepad_main": {
+      "req_id": "c5c4255ca8e5474991bcda0f181e1b8f",
+      "exec_ms": 73,
+      "json_chars": 735,
+      "json_bytes": 735,
+      "shot_bytes": 29648,
+      "shot_size": [
+        1280,
+        768
+      ]
+    },
+    "uia_notepad_main": {
+      "req_id": "36ac73171966420988420695d38fc1b7",
+      "exec_ms": 115,
+      "json_chars": 7055,
+      "json_bytes": 7145,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "uia_notepad_main_discover": {
+      "req_id": "69d48d2fa9a040cd86db88f63867899b",
+      "exec_ms": 169,
+      "json_chars": 7112,
+      "json_bytes": 7202,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "batch_open_file_menu": {
+      "req_id": "342cb6ed23cd47c09b4476c65b33b94c",
+      "exec_ms": 561,
+      "json_chars": 561,
+      "json_bytes": 561,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "shot_file_menu": {
+      "req_id": "3f09347d1c86408c83645b405e20357f",
+      "exec_ms": 71,
+      "json_chars": 791,
+      "json_bytes": 791,
+      "shot_bytes": 40464,
+      "shot_size": [
+        1280,
+        768
+      ]
+    },
+    "batch_file_menu_uia_esc": {
+      "req_id": "5acd054875104347bed8fb1184b5bf50",
+      "exec_ms": 844,
+      "json_chars": 10663,
+      "json_bytes": 10753,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "batch_edit_menu_uia_esc": {
+      "req_id": "cae91bc7b9544380a60f2eef38468845",
+      "exec_ms": 851,
+      "json_chars": 11208,
+      "json_bytes": 11298,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "batch_view_menu_uia_esc": {
+      "req_id": "7f55773e6ac04fc2b48f93ce9b7de53e",
+      "exec_ms": 830,
+      "json_chars": 8227,
+      "json_bytes": 8317,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "batch_click_open_wait_esc": {
+      "req_id": "7b07ae890c964ef8b869cfc2333dde6a",
+      "exec_ms": 726,
+      "json_chars": 505,
+      "json_bytes": 505,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "key_esc": {
+      "req_id": "0e0ce4748d5645b88c7222dadce63e79",
+      "exec_ms": 206,
+      "json_chars": 464,
+      "json_bytes": 464,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "macro_open_dialog_run1": {
+      "req_id": "1a30e71f80ff4fcc9934471389f29301",
+      "exec_ms": 1187,
+      "json_chars": 506,
+      "json_bytes": 506,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "macro_open_dialog_run2": {
+      "req_id": "5115787771f241f69d65c3d0df5bee30",
+      "exec_ms": 786,
+      "json_chars": 562,
+      "json_bytes": 562,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "macro_find_text_guard_abort": {
+      "req_id": "5e437cf51242477895002ced295af6bf",
+      "exec_ms": 3428,
+      "json_chars": 796,
+      "json_bytes": 796,
+      "shot_bytes": 0,
+      "shot_size": null,
+      "note": "wait_timeout on disabled Find menu item (Untitled empty); stopped before typing"
+    },
+    "macro_goto_line": {
+      "req_id": "3e285f8fd6c04dec947908abeb568587",
+      "exec_ms": 929,
+      "json_chars": 504,
+      "json_bytes": 504,
+      "shot_bytes": 0,
+      "shot_size": null
+    },
+    "batch_edit_menu_shot": {
+      "req_id": "e719b28fea7b499bb742109f46f4470e",
+      "exec_ms": 767,
+      "json_chars": 764,
+      "json_bytes": 764,
+      "shot_bytes": 61916,
+      "shot_size": [
+        1689,
+        1013
+      ]
+    },
+    "batch_goto_dialog_shot": {
+      "req_id": "5247975d24c44c088b1be8ec04d19951",
+      "exec_ms": 701,
+      "json_chars": 763,
+      "json_bytes": 763,
+      "shot_bytes": 53871,
+      "shot_size": [
+        1689,
+        1013
+      ]
+    },
+    "shot_bg_printwindow_1": {
+      "req_id": "12562c5fc73243c88c1458d0fde3f59b",
+      "exec_ms": 65,
+      "json_chars": 960,
+      "json_bytes": 961,
+      "shot_bytes": 27930,
+      "shot_size": [
+        1280,
+        767
+      ]
+    },
+    "shot_bg_printwindow_2": {
+      "req_id": "99f95b804c7849e492771aafd267bbb3",
+      "exec_ms": 62,
+      "json_chars": 960,
+      "json_bytes": 961,
+      "shot_bytes": 27930,
+      "shot_size": [
+        1280,
+        767
+      ]
+    },
+    "status_after_bg_shots": {
+      "req_id": "5b910b9025db4e1595a4cc3114a366cb",
+      "exec_ms": 2,
+      "json_chars": 3360,
+      "json_bytes": 3415,
+      "shot_bytes": 0,
+      "shot_size": null
+    }
+  },
+  "live_local_probes_raw": {
+    "main_passive": {
+      "elapsed_ms": 791,
+      "chars": 21512,
+      "bytes": 21602,
+      "elements": 46
+    },
+    "file_menu": {
+      "elapsed_ms": 668,
+      "chars": 33732,
+      "bytes": 33822,
+      "elements": 73
+    },
+    "edit_menu": {
+      "elapsed_ms": 638,
+      "chars": 35521,
+      "bytes": 35611,
+      "elements": 77
+    },
+    "view_menu": {
+      "elapsed_ms": 583,
+      "chars": 25592,
+      "bytes": 25682,
+      "elements": 55
+    }
+  }
+}

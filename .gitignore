@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.venv/
+venv/
+
+# Local coordination & session launcher files
+NEON_*.md
+WORKER_REPLY_TO_NEON.md
+PEER_REVIEW_*.md
+REVIEW_NOTES.md
+REVIEW_REQUEST_FOR_PEER.md
+TASK_PROMPT.md
+BENCHMARK_AND_CONCURRENCY_PROMPT.md
+BROWSER_BENCH_FINDINGS.md
+launch_agy.ps1
+launch_neon.ps1

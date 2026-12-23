@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "win-gui-discover"
+version = "0.2.0"
+description = "Standalone App Capability Map extension (win_gui_discover, versioned app profiles, win_gui_run_macro, concurrency coordinator) for win-ssh-gui >= 2.6.0"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+authors = [{name = "win-gui-discover contributors"}]
+keywords = ["mcp", "windows", "ui-automation", "win-ssh-gui", "ai-agents", "macros"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/fdmvivolet/win-gui-discover"
+Repository = "https://github.com/fdmvivolet/win-gui-discover"
+Upstream = "https://github.com/Apartman36/win-ssh-gui"
+
+[project.optional-dependencies]
+schema = ["jsonschema>=4.18"]
+dev = ["pytest>=7.0", "jsonschema>=4.18"]
+
+[project.scripts]
+win-gui-discover = "win_gui_discover.cli:main"
+win-gui-discover-mcp = "win_gui_discover.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
