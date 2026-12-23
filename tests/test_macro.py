@@ -407,3 +407,62 @@ def test_final_exclude_title_and_title_regex_enforcement():
     )
     r_ok = win_gui_run_macro(ok_back, prof, "back_to_root", dry_run=False)
     assert r_ok["ok"] is True
+
+
+def test_anchor_agnostic_actions_compile_without_uia_anchor():
+    """UIA-blind apps (e.g. Blender/OpenGL) compile control actions without 'uia' in available_anchors."""
+    prof = {
+        "schema_version": "1.0",
+        "process": "blender",
+        "version": "4.3.0",
+        "anchor_fallback_order": ["api_cli", "hotkey", "relative_coords", "vision"],
+        "macros": {
+            "build_scene": {
+                "steps": [
+                    {"action": "ping"},
+                    {"action": "status"},
+                    {"action": "focus", "process": "blender"},
+                    {"action": "wait_for", "active_window": "Blender"},
+                    {"action": "sleep", "ms": 50},
+                    {"action": "clipboard", "mode": "get"},
+                    {"action": "key", "combo": "Shift+A"},
+                    {"action": "type", "text": "0.2", "press_enter": True},
+                ]
+            },
+            "explicit_uia_focus": {
+                "steps": [{"action": "focus", "anchor": "uia", "process": "blender"}],
+            },
+            "uia_click": {
+                "steps": [{"action": "click_uia", "query": "Mesh"}],
+            },
+            "vision_type": {
+                "steps": [{"action": "type", "uia_index": 3, "text": "0.2"}],
+            },
+        },
+    }
+    no_uia = ("hotkey", "relative_coords", "vision")
+    compiled = compile_macro(prof, "build_scene", available_anchors=no_uia)
+    assert [a["selected"] for a in compiled["anchor_audit"]] == [
+        "control",
+        "control",
+        "control",
+        "control",
+        "control",
+        "control",
+        "hotkey",
+        "control",
+    ]
+    assert compiled["payload"]["expect_process"] == "blender"
+
+    # Explicit anchor="uia" and click_uia still fail cleanly when 'uia' is unavailable.
+    r_exp = win_gui_run_macro(MockGuiBackend(), prof, "explicit_uia_focus", dry_run=True, available_anchors=no_uia)
+    assert r_exp["ok"] is False and r_exp["error_code"] == "no_usable_anchor"
+
+    r_click = win_gui_run_macro(MockGuiBackend(), prof, "uia_click", dry_run=True, available_anchors=no_uia)
+    assert r_click["ok"] is False and r_click["error_code"] == "no_usable_anchor"
+
+    # type with uia_index still requires 'vision'.
+    r_vis = win_gui_run_macro(MockGuiBackend(), prof, "vision_type", dry_run=True, available_anchors=("hotkey",))
+    assert r_vis["ok"] is False and r_vis["error_code"] == "no_usable_anchor"
+    r_vis_ok = win_gui_run_macro(MockGuiBackend(), prof, "vision_type", dry_run=True, available_anchors=("vision",))
+    assert r_vis_ok["ok"] is True

@@ -23,6 +23,9 @@ from .schema import validate_profile
 _PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 _DEFAULT_SUPPORTED_ANCHORS: tuple[str, ...] = ("hotkey", "uia", "relative_coords", "vision")
+_ANCHOR_AGNOSTIC_ACTIONS: frozenset[str] = frozenset(
+    {"focus", "wait_for", "sleep", "status", "ping", "clipboard"}
+)
 _NON_LATIN_LAYOUT_PREFIXES: tuple[str, ...] = ("ru", "uk", "be", "bg", "sr", "mk", "el", "he", "ar", "fa", "ja", "zh", "ko", "hi", "th")
 
 
@@ -134,6 +137,8 @@ def _infer_anchor(step: dict[str, Any]) -> str:
         return "relative_coords"
     if act in ("click", "type") and step.get("uia_index", 0):
         return "vision"
+    if act in _ANCHOR_AGNOSTIC_ACTIONS or (act == "type" and not step.get("uia_index", 0)):
+        return "control"
     return "uia"
 
 
@@ -177,12 +182,15 @@ def _select_step_candidate(
     # Sort only if caller has multiple fallbacks; keep original order as tie-breaker.
     ranked = sorted(
         enumerate(candidates),
-        key=lambda pair: (order_rank.get(_infer_anchor(pair[1]), len(order_rank)), pair[0]),
+        key=lambda pair: (
+            0 if _infer_anchor(pair[1]) == "control" else order_rank.get(_infer_anchor(pair[1]), len(order_rank)),
+            pair[0],
+        ),
     )
     skipped: list[dict[str, str]] = []
     for _orig_idx, cand in ranked:
         anchor = _infer_anchor(cand)
-        if anchor not in available_anchors:
+        if anchor != "control" and anchor not in available_anchors:
             skipped.append({"anchor": anchor, "reason": "anchor_unavailable"})
             continue
         if cand.get("action") == "api_cli":
