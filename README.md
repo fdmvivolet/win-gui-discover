@@ -92,27 +92,14 @@ Exposed MCP tools:
 | **Hybrid (`ConcurrencyCoordinator`)** | Serialized for intrusive ops | Serialized per `win_gui_batch` | Isolated via `win_gui_type(paste=true)` / target-bound slot | Single-session parallel reads + atomic batches |
 | **Separate RDP Sessions / Hyper-V VM** | **Fully isolated** | **Fully isolated** | **Fully isolated** | True parallel multi-agent GUI automation |
 
-## Benchmarks (Captured on `win-ssh-gui v2.5.0`)
+## Benchmark Summary (Captured on `win-ssh-gui v2.5.0`)
 
-### 1. Windows 11 Notepad `11.2607.14.0`
+| App (Live Tasks) | Round-trips | Server `exec_ms` | Screenshots | Total wire bytes | Tokens (text + vision tile) | Break-even |
+|---|---:|---:|---:|---:|---:|---:|
+| **Windows 11 Notepad `11.2607.14.0`** (3 tasks) | `15 → 2` (**−86.7%**) | `5 963 → 1 715 ms` (**−71.2%**) | `5 → 0` (**−100%**) | `266 267 → 1 093 B` (**−99.6%**) | `16 101 → 274` (**−98.3%**) | **1 run** (2 text-only) |
+| **Firefox + GitHub SPA (`RU` layout)** (4 tasks) | `15 → 4` (**−73.3%**) | `8 289 → 4 855 ms` (**−41.4%**) | `9 → 0` (**−100%**) | `1 195 540 → 2 758 B` (**−99.8%**) | `18 128 → 690` (**−96.2%**) | **1 run** |
 
-See [`BENCHMARK.md`](BENCHMARK.md) and [`benchmarks/notepad_benchmark_results.json`](benchmarks/notepad_benchmark_results.json) (re-run with `python benchmarks/bench_notepad.py`):
-- **Round-trips:** `15 → 2` (**−86.7%**)
-- **Server `exec_ms`:** `5 963 ms → 1 715 ms` (**−71.2%**)
-- **Screenshots:** `5 (226 363 B) → 0` (**−100%**)
-- **Total wire bytes:** `266 267 B → 1 093 B` (**−99.6%**)
-- **Tokens (text-only):** `9 896 → 274` (**−97.2%**); **with vision (tile formula):** `16 101 → 274` (**−98.3%**)
-- **Amortization (`mode="menus"`):** breaks even in **1 run** (round-trips / wire bytes / vision+text) or **2 runs** (text-only).
-
-### 2. Firefox + GitHub SPA (`Apartman36/win-ssh-gui`, active layout `RU`)
-
-See [`BENCHMARK_BROWSER.md`](BENCHMARK_BROWSER.md) and [`benchmarks/firefox_github_benchmark_results.json`](benchmarks/firefox_github_benchmark_results.json):
-- **Round-trips:** `15 → 4` (**−73.3%**)
-- **Server `exec_ms`:** `8 289 ms → 4 855 ms` (**−41.4%**)
-- **Screenshots (`1280×720`):** `9 (1 162 809 B) → 0` (**−100%**)
-- **Total wire bytes:** `1 195 540 B → 2 758 B` (**−99.8%**)
-- **Tokens (text-only):** `8 183 → 690` (**−91.6%**); **with vision (tile formula):** `18 128 → 690` (**−96.2%**)
-- **Amortization:** **1 run** across every metric.
+*The full multi-app/multi-agent benchmark suite and raw datasets are maintained separately to keep this package lean.*
 
 ## License
 

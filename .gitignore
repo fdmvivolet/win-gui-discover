@@ -9,7 +9,8 @@ build/
 .venv/
 venv/
 
-# Local coordination & session launcher files
+# Local coordination, benchmarks & session launcher files
+local_lab/
 NEON_*.md
 WORKER_REPLY_TO_NEON.md
 PEER_REVIEW_*.md
