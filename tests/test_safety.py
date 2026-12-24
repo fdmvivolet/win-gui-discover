@@ -5,8 +5,12 @@ from __future__ import annotations
 import pytest
 
 from win_gui_discover.safety import (
+    AppPolicy,
+    StuckLoopDetector,
     check_dangerous_hotkey,
     check_destructive_label,
+    check_observe_only,
+    check_window_bounds,
     redact_user_path,
     sanitize_untrusted_text,
 )
@@ -105,3 +109,75 @@ def test_redact_user_path():
     assert redact_user_path("/home/dave/.local/bin/tool") == "~/.local/bin/tool"
     assert redact_user_path(r"C:\Program Files\WindowsApps\Notepad.exe") == r"C:\Program Files\WindowsApps\Notepad.exe"
     assert redact_user_path("") == ""
+
+
+def test_app_policy_allow_and_deny():
+    pol = AppPolicy.from_dict(
+        {
+            "allow_processes": ["note*", "audacity"],
+            "deny_processes": ["notepad"],
+            "deny_actions": ["api_cli"],
+            "deny_actions_by_process": {"audacity": ["drag"]},
+        }
+    )
+    # Deny wins over allow.
+    assert pol.check("Notepad.exe", "click").allowed is False
+    assert pol.check("Notepad.exe", "click").error_code == "policy_denied"
+    # Non-allowlisted process blocked.
+    assert pol.check("cmd.exe", "click").allowed is False
+    # Allowlisted process + safe action allowed; denied action blocked.
+    assert pol.check("Audacity.exe", "click_uia").allowed is True
+    assert pol.check("Audacity.exe", "win_gui_drag").allowed is False
+    assert pol.check("Audacity.exe", "api_cli").allowed is False
+
+
+def test_observe_only_guard():
+    assert check_observe_only("ping").allowed is True
+    assert check_observe_only("win_gui_status").allowed is True
+    assert check_observe_only("shot").allowed is True
+    assert check_observe_only("uia").allowed is True
+    assert check_observe_only("wait_for").allowed is True
+    assert check_observe_only("clipboard", {"mode": "get"}).allowed is True
+
+    for act, step in [
+        ("click", None),
+        ("win_gui_type", None),
+        ("key", None),
+        ("set_value", None),
+        ("clipboard", {"mode": "set"}),
+    ]:
+        verdict = check_observe_only(act, step, observe_only=True)
+        assert verdict.allowed is False and verdict.error_code == "observe_only"
+
+    pol = AppPolicy(observe_only=True)
+    assert pol.check("Audacity", "click").error_code == "observe_only"
+    assert pol.check("Audacity", "uia").allowed is True
+
+
+def test_check_window_bounds():
+    rect = [100, 50, 800, 600]
+    assert check_window_bounds(100, 50, rect).inside is True
+    assert check_window_bounds(899, 649, rect).inside is True
+    out = check_window_bounds(900, 650, rect)
+    assert out.inside is False and out.error_code == "out_of_window_bounds"
+    assert check_window_bounds(105, 55, rect, margin=10).inside is False
+    assert check_window_bounds(110, 60, rect, margin=10).inside is True
+    assert check_window_bounds(10, 10, None).error_code == "missing_window_rect"
+
+
+def test_stuck_loop_detector():
+    det = StuckLoopDetector(threshold=3)
+    assert det.record("click", {"x": 10, "y": 20}, "hash_a") is None
+    assert det.record("click", {"x": 10, "y": 20}, "hash_a") is None
+    hit = det.record("click", {"x": 10, "y": 20}, "hash_a")
+    assert hit is not None
+    assert hit["stuck_detected"] is True
+    assert hit["error_code"] == "stuck_detected"
+    assert hit["repeat_count"] == 3
+
+    # Changed hash resets streak.
+    assert det.record("click", {"x": 10, "y": 20}, "hash_b") is None
+    assert det.streak == 1
+    # Missing hash never flags.
+    assert det.record("click", {"x": 10, "y": 20}, None) is None
+    assert det.streak == 0

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
+from typing import TypedDict
 
 PACKAGE_VERSION = "0.3.0"
 PROFILE_SCHEMA_VERSION = "1.0"
+SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0", "1.1")
 
 DEFAULT_ANCHOR_FALLBACK_ORDER: tuple[str, ...] = (
     "api_cli",
@@ -82,3 +84,48 @@ def slugify_action_name(label: str) -> str:
     text = text.replace("&", "")
     text = re.sub(r"[^a-z0-9а-яё]+", "_", text, flags=re.IGNORECASE)
     return text.strip("_")
+
+
+class FailureDiagnostic(TypedDict, total=False):
+    """Structured failure diagnostic packet emitted when a macro step fails."""
+
+    failed_step_index: int
+    total_steps: int
+    completed_steps: int
+    error_code: str
+    action: str
+    step_params: dict[str, object]
+    active_window: dict[str, object]
+    blocking_modal: dict[str, object]
+    nearest_candidates: list[dict[str, object]]
+    resume_hint: str
+    ui_state_hash: str
+    reason: str
+
+
+class LessonEntry(TypedDict, total=False):
+    """Learned error-to-fix rule stored in profile.lessons."""
+
+    error_code: str
+    pattern: str
+    fix: str
+    macro: str
+    step_action: str
+    context: str
+    confidence: float
+    hits: int
+    created_at: str
+    updated_at: str
+    source: str
+
+
+class ProfileMatch(TypedDict):
+    """Result returned by find_best_profile() for exact or fuzzy version matching."""
+
+    path: str
+    process: str
+    version: str
+    requested_version: str | None
+    fuzzy_version: bool
+    match_reason: str
+    profile: dict[str, object]

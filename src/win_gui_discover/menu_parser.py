@@ -111,6 +111,13 @@ _KEY_TOKEN = (
 )
 _SHORTCUT_EXPR = rf"(?:(?:{_MOD_TOKEN}\s*\+\s*)+{_KEY_TOKEN}|F(?:[1-9]|1[0-9]|2[0-4])|(?:Delete|Del|Insert|Ins))"
 
+# Free-text shortcut detection (tooltips, help_text): require a modifier chord or an F-key so
+# phrases like "Delete the selected item" are never misread as the bare Delete key.
+_FREE_TEXT_SHORTCUT_RE = re.compile(
+    rf"(?<![A-Za-z0-9])((?:{_MOD_TOKEN}\s*\+\s*)+{_KEY_TOKEN}|F(?:1[0-9]|2[0-4]|[1-9]))(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_HYPHEN_MOD_SEP_RE = re.compile(r"(?<![A-Za-z])(Ctrl|Control|Ctl|Strg|Alt|Shift|Win)\s*-\s*(?=[A-Za-z0-9])", re.IGNORECASE)
 _BRACKETED_SHORTCUT_RE = re.compile(rf"\s*[\(\[]\s*({_SHORTCUT_EXPR})\s*[\)\]]\s*$", re.IGNORECASE)
 _MULTI_SPACE_SHORTCUT_RE = re.compile(rf"^(.*?)\s{{2,}}({_SHORTCUT_EXPR})\s*$", re.IGNORECASE)
 _COMMA_ACCESS_KEY_RE = re.compile(r"^\s*Alt\s*[,+\-]\s*([A-Za-z0-9])\s*$", re.IGNORECASE)
@@ -127,6 +134,32 @@ class ParsedMenuItem:
     accelerator_key: str = ""
     shortcut: str = ""
     shortcut_source: str = ""
+
+
+def extract_shortcut_from_text(text: str | None) -> str:
+    """Find and normalize the first keyboard shortcut embedded in free text.
+
+    Handles tooltips / help_text such as "Open a new tab (Ctrl+T)", "Undo - Ctrl-Z",
+    "Shortcut: control + shift + e" or multi-binding strings like "Ctrl+Y, Ctrl+Shift+Z"
+    (first binding wins). Bare keys ("Delete", "a") are ignored; F-keys are accepted.
+    Returns '' when nothing shortcut-like is present.
+    """
+    if not text:
+        return ""
+    candidate_text = _HYPHEN_MOD_SEP_RE.sub(lambda m: m.group(1) + "+", str(text))
+    for m in _FREE_TEXT_SHORTCUT_RE.finditer(candidate_text):
+        norm = normalize_shortcut(m.group(1))
+        if norm:
+            return norm
+    return ""
+
+
+def normalize_shortcut_lenient(raw: str | None) -> str:
+    """normalize_shortcut() with a free-text fallback (e.g. 'Ctrl+Y, Ctrl+Shift+Z' -> 'Ctrl+Y')."""
+    strict = normalize_shortcut(raw)
+    if strict:
+        return strict
+    return extract_shortcut_from_text(raw)
 
 
 def normalize_shortcut(raw: str | None) -> str:
@@ -236,8 +269,13 @@ def parse_menu_label(
     *,
     accelerator_key: str = "",
     access_key: str = "",
+    help_text: str = "",
+    tooltip: str = "",
 ) -> ParsedMenuItem:
-    """Parse a menu item's label plus optional UIA AcceleratorKey and AccessKey."""
+    """Parse a menu item's label plus optional UIA AcceleratorKey, AccessKey, help text and tooltip.
+
+    Shortcut priority: native UIA AcceleratorKey > label (tab / brackets / spacing) > tooltip > help_text.
+    """
     original = raw_name or ""
     label_shortcut = ""
     body = original
@@ -245,7 +283,7 @@ def parse_menu_label(
     # 1. Tab-separated shortcut (classic Win32 / WPF / Qt / Eclipse): "Save\tCtrl+S"
     if "\t" in body:
         left, right = body.split("\t", 1)
-        cand = normalize_shortcut(right.strip())
+        cand = normalize_shortcut_lenient(right.strip())
         if cand:
             label_shortcut = cand
             body = left
@@ -274,7 +312,7 @@ def parse_menu_label(
     clean_name, mnemonic_key = extract_mnemonic(body.strip())
     clean_name = re.sub(r"\s+", " ", clean_name).strip()
 
-    norm_accel = normalize_shortcut(accelerator_key)
+    norm_accel = normalize_shortcut_lenient(accelerator_key)
     norm_access = normalize_access_key(access_key) or mnemonic_key
 
     shortcut = ""
@@ -285,6 +323,16 @@ def parse_menu_label(
     elif label_shortcut:
         shortcut = label_shortcut
         shortcut_source = "menu_label"
+    else:
+        tip_sc = extract_shortcut_from_text(tooltip)
+        if tip_sc:
+            shortcut = tip_sc
+            shortcut_source = "tooltip"
+        else:
+            help_sc = extract_shortcut_from_text(help_text)
+            if help_sc:
+                shortcut = help_sc
+                shortcut_source = "help_text"
 
     return ParsedMenuItem(
         raw_name=original,
@@ -294,6 +342,18 @@ def parse_menu_label(
         shortcut=shortcut,
         shortcut_source=shortcut_source,
     )
+
+
+def extract_hotkey(
+    *,
+    name: str = "",
+    accelerator_key: str = "",
+    help_text: str = "",
+    tooltip: str = "",
+) -> tuple[str, str]:
+    """Return (normalized_shortcut, source) from any available UIA/menu text source."""
+    parsed = parse_menu_label(name or "", accelerator_key=accelerator_key, help_text=help_text, tooltip=tooltip)
+    return parsed.shortcut, parsed.shortcut_source
 
 
 def deduplicate_hotkeys(entries: list[tuple[str, dict]]) -> dict[str, dict]:

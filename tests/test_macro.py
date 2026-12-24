@@ -552,3 +552,400 @@ def test_auto_fallback_retries_inside_single_exclusive_lease():
     assert r_all["auto_fallback_used"] is True
     assert len(r_all["auto_fallback_history"]) == 2
     assert len(seen_all) == 3
+
+
+def test_diagnostic_packet_blocking_modal_and_explain_failure():
+    from win_gui_discover.macro import explain_failure
+
+    prof = {
+        "schema_version": "1.0",
+        "process": "Audacity",
+        "version": "3.7.0",
+        "controls": [
+            {"name": "Tone...", "role": "MenuItem", "automation_id": "tone_item"},
+            {"name": "DTMF Tones...", "role": "MenuItem", "automation_id": "dtmf_item"},
+            {"name": "Chirp...", "role": "MenuItem", "automation_id": "chirp_item"},
+            {"name": "Amplify...", "role": "MenuItem", "automation_id": "amp_item"},
+        ],
+        "macros": {
+            "apply_tone": {
+                "steps": [
+                    {"action": "focus", "process": "Audacity"},
+                    {"action": "click_uia", "query": "Tone"},
+                ]
+            }
+        },
+    }
+    main_win = {"process": "Audacity", "title": "Audacity", "hwnd": 100, "rect": [0, 0, 1280, 720]}
+    modal_win = {
+        "process": "Audacity",
+        "title": "Overwrite file?",
+        "hwnd": 200,
+        "owner_hwnd": 100,
+        "is_modal": True,
+        "rect": [400, 250, 400, 200],
+    }
+    backend = MockGuiBackend(
+        windows=[main_win, modal_win],
+        active_window=modal_win,
+        batch_response={
+            "ok": False,
+            "error_code": "element_not_found",
+            "error": "Element not found: Tone",
+            "failed_step_index": 1,
+            "completed_steps": 1,
+        },
+    )
+    res = win_gui_run_macro(backend, prof, "apply_tone")
+    assert res["ok"] is False
+    pkt = res["diagnostic_packet"]
+    assert pkt["failed_step_index"] == 1
+    assert pkt["total_steps"] == 2
+    assert pkt["completed_steps"] == 1
+    assert pkt["error_code"] == "element_not_found"
+    assert pkt["action"] == "click_uia"
+    assert pkt["step_params"]["query"] == "Tone"
+    assert pkt["active_window"]["active_window"] == "Overwrite file?"
+    assert pkt["blocking_modal"] is not None
+    assert pkt["blocking_modal"]["title"] == "Overwrite file?"
+    assert [c["name"] for c in pkt["nearest_candidates"][:2]] == ["Tone...", "DTMF Tones..."]
+    assert "resume_from_step=1" in pkt["resume_hint"]
+
+    # Standalone explain_failure works on a raw win_gui_batch error dict.
+    standalone = explain_failure(
+        {"error_code": "element_not_found", "error": "missing Tone", "failed_step_index": 1, "completed_steps": 1},
+        profile=prof,
+        macro_name="apply_tone",
+        uia_elements=[{"name": "Tone...", "role": "MenuItem"}, {"name": "Tone Generator", "role": "Button"}],
+        status_response={"ok": True, "screen": {"active_process": "Audacity", "active_window": "Audacity", "active_hwnd": 100}, "windows": [main_win]},
+    )
+    assert standalone["blocking_modal"] is None
+    assert standalone["nearest_candidates"][0]["name"] == "Tone..."
+    assert standalone["nearest_candidates"][0]["match_kind"] == "exact"
+
+
+def test_resume_from_step_overrides_and_patch_macro_suggestion():
+    prof = {
+        "schema_version": "1.0",
+        "process": "Notepad",
+        "version": "11.0",
+        "macros": {
+            "edit_and_save": {
+                "steps": [
+                    {"action": "focus", "process": "Notepad"},
+                    {"action": "click_uia", "query": "BrokenLabel"},
+                    {"action": "key", "combo": "Ctrl+S"},
+                ]
+            }
+        },
+    }
+    captured: list[dict] = []
+    be = MockGuiBackend(windows=[{"process": "Notepad", "title": "Untitled - Notepad", "rect": [0, 0, 1000, 800]}])
+    orig_call = be.call
+
+    def intercept(tool_name, arguments=None):
+        if tool_name == "win_gui_batch":
+            captured.append(dict(arguments or {}))
+        return orig_call(tool_name, arguments)
+
+    be.call = intercept  # type: ignore[method-assign]
+    res = win_gui_run_macro(
+        be,
+        prof,
+        "edit_and_save",
+        resume_from_step=1,
+        step_overrides={1: {"query": "Save"}},
+    )
+    assert res["ok"] is True
+    assert res["resume_from_step"] == 1
+    assert captured[0]["steps"][0] == {"action": "click_uia", "query": "Save", "expect_process": "Notepad"}
+    assert captured[0]["steps"][-1]["action"] == "key"
+    sug = res["patch_macro_suggestion"]
+    assert sug["macro"] == "edit_and_save"
+    assert sug["patched_steps"][1]["query"] == "Save"
+    assert sug["patched_steps"][0]["action"] == "focus"
+
+    # Out-of-range resume_from_step fails cleanly.
+    bad = win_gui_run_macro(be, prof, "edit_and_save", resume_from_step=99, dry_run=True)
+    assert bad["ok"] is False and bad["error_code"] == "invalid_argument"
+
+
+def test_smart_set_value_cascade_and_value_not_changed():
+    prof = {
+        "schema_version": "1.1",
+        "process": "Audacity",
+        "version": "3.7.0",
+        "macros": {
+            "set_duration": {
+                "steps": [
+                    {
+                        "action": "set_value",
+                        "query": "Duration",
+                        "automation_id": "dur_box",
+                        "value": "5.0",
+                    }
+                ]
+            }
+        },
+    }
+
+    # Case 1: ValuePattern unsupported -> falls back to select_all_paste -> readback matches "5.0".
+    state = {"value": "1.0"}
+    be = MockGuiBackend(windows=[{"process": "Audacity", "title": "Audacity", "rect": [0, 0, 1000, 800]}])
+    orig_call = be.call
+
+    def cascade_call(tool_name, arguments=None):
+        args = dict(arguments or {})
+        if tool_name == "win_gui_set_value":
+            return {"ok": False, "error_code": "unsupported"}
+        if tool_name == "win_gui_uia":
+            return {
+                "ok": True,
+                "elements": [{"name": "Duration", "automation_id": "dur_box", "role": "Edit", "value": state["value"], "rect": [100, 100, 80, 24]}],
+            }
+        if tool_name == "win_gui_type" and args.get("paste"):
+            state["value"] = str(args["text"])
+            return {"ok": True}
+        return orig_call(tool_name, arguments)
+
+    be.call = cascade_call  # type: ignore[method-assign]
+    r_ok = win_gui_run_macro(be, prof, "set_duration")
+    assert r_ok["ok"] is True
+    sv = r_ok["raw_response"]["set_value_results"][0]
+    assert sv["method_used"] == "select_all_paste"
+    assert sv["before_value"] == "1.0"
+    assert sv["after_value"] == "5.0"
+
+    # Case 2: Value never changes across all 3 methods -> value_not_changed + diagnostic_packet.
+    be_stuck = MockGuiBackend(windows=[{"process": "Audacity", "title": "Audacity", "rect": [0, 0, 1000, 800]}])
+    orig_stuck = be_stuck.call
+
+    def stuck_call(tool_name, arguments=None):
+        if tool_name == "win_gui_set_value":
+            return {"ok": False, "error_code": "unsupported"}
+        if tool_name == "win_gui_uia":
+            return {
+                "ok": True,
+                "elements": [{"name": "Duration", "automation_id": "dur_box", "role": "Edit", "value": "1.0", "rect": [100, 100, 80, 24]}],
+            }
+        return orig_stuck(tool_name, arguments)
+
+    be_stuck.call = stuck_call  # type: ignore[method-assign]
+    r_fail = win_gui_run_macro(be_stuck, prof, "set_duration")
+    assert r_fail["ok"] is False
+    assert r_fail["error_code"] == "value_not_changed"
+    assert r_fail["diagnostic_packet"]["error_code"] == "value_not_changed"
+    assert len(r_fail["raw_response"]["methods_tried"]) == 3
+
+
+def test_auto_focus_and_dismiss_modals_preflight():
+    prof = {
+        "schema_version": "1.1",
+        "process": "Audacity",
+        "version": "3.7.0",
+        "app": {"dismiss_modals": [{"title": "Welcome to Audacity", "button": "OK"}]},
+        "macros": {
+            "noop_key": {"steps": [{"action": "key", "combo": "Ctrl+O"}]},
+        },
+    }
+    term = {"process": "WindowsTerminal", "title": "Terminal", "rect": [0, 0, 800, 600]}
+    splash = {"process": "Audacity", "title": "Welcome to Audacity!", "rect": [200, 200, 400, 300]}
+    main_w = {"process": "Audacity", "title": "Audacity", "rect": [0, 0, 1200, 800]}
+    be = MockGuiBackend(
+        windows=[term, splash, main_w],
+        active_window=term,
+        menu_items={"OK": []},
+    )
+    res = win_gui_run_macro(be, prof, "noop_key", auto_focus=True, dismiss_modals=True)
+    assert res["ok"] is True
+    assert len(res["dismissed_modals"]) == 1
+    assert res["dismissed_modals"][0]["method"] == "click_uia:OK"
+    call_names = [n for n, _ in be.calls]
+    assert "win_gui_focus" in call_names
+    assert be.active_window["process"] == "Audacity"
+
+
+def test_self_healing_fallback_by_automation_id_and_relative_position():
+    # AutomationId heal when control Name changed.
+    prof_aid = {
+        "schema_version": "1.0",
+        "process": "Demo",
+        "version": "1.0",
+        "controls": [{"name": "Old Export", "role": "Button", "automation_id": "btn_export"}],
+        "macros": {"export": {"steps": [{"action": "click_uia", "query": "Old Export"}]}},
+    }
+    be = MockGuiBackend(
+        windows=[{"process": "Demo", "title": "Demo", "rect": [0, 0, 1000, 800]}],
+        base_elements=[{"name": "Export Audio", "role": "Button", "automation_id": "btn_export"}],
+    )
+    seen_batches: list[dict] = []
+    orig = be.call
+
+    def intercept(tool_name, arguments=None):
+        if tool_name == "win_gui_batch":
+            seen_batches.append(dict(arguments or {}))
+            if len(seen_batches) == 1:
+                return {"ok": False, "error_code": "element_not_found", "failed_step_index": 0, "completed_steps": 0}
+            return {"ok": True, "steps_done": 1, "completed_steps": 1}
+        return orig(tool_name, arguments)
+
+    be.call = intercept  # type: ignore[method-assign]
+    r_aid = win_gui_run_macro(be, prof_aid, "export", auto_fallback=True)
+    assert r_aid["ok"] is True
+    assert r_aid["auto_fallback_used"] is True
+    assert r_aid["auto_fallback_history"][0]["self_heal_mode"] == "automation_id"
+    assert seen_batches[1]["steps"][0]["query"] == "Export Audio"
+
+    # Relative position heal when live UIA is empty.
+    prof_rel = {
+        "schema_version": "1.0",
+        "process": "Demo",
+        "version": "1.0",
+        "controls": [{"name": "Old Export", "role": "Button", "relative_rect": [0.2, 0.3, 0.1, 0.1]}],
+        "macros": {"export": {"steps": [{"action": "click_uia", "query": "Old Export"}]}},
+    }
+    be2 = MockGuiBackend(windows=[{"process": "Demo", "title": "Demo", "rect": [100, 100, 1000, 500]}])
+    seen2: list[dict] = []
+    orig2 = be2.call
+
+    def intercept2(tool_name, arguments=None):
+        if tool_name == "win_gui_batch":
+            seen2.append(dict(arguments or {}))
+            if len(seen2) == 1:
+                return {"ok": False, "error_code": "element_not_found", "failed_step_index": 0, "completed_steps": 0}
+            return {"ok": True, "steps_done": 1, "completed_steps": 1}
+        return orig2(tool_name, arguments)
+
+    be2.call = intercept2  # type: ignore[method-assign]
+    r_rel = win_gui_run_macro(be2, prof_rel, "export", auto_fallback=True)
+    assert r_rel["ok"] is True
+    assert r_rel["auto_fallback_history"][0]["self_heal_mode"] == "relative_position"
+    assert seen2[1]["steps"][0]["action"] == "click"
+    assert seen2[1]["steps"][0]["x"] == 350
+    assert seen2[1]["steps"][0]["y"] == 275
+
+
+def test_macro_respects_safety_guards():
+    from win_gui_discover.safety import AppPolicy, StuckLoopDetector
+
+    prof = {
+        "schema_version": "1.0",
+        "process": "PowerShell",
+        "version": "5.1",
+        "macros": {
+            "send_key": {"steps": [{"action": "key", "combo": "Ctrl+L"}]},
+            "click_outside": {"steps": [{"action": "click", "x": 1500, "y": 500}]},
+        },
+    }
+    r_ro = win_gui_run_macro(MockGuiBackend(), prof, "send_key", dry_run=True, observe_only=True)
+    assert r_ro["ok"] is False and r_ro["error_code"] == "observe_only"
+
+    pol = AppPolicy(deny_processes=("powershell",))
+    r_pol = win_gui_run_macro(MockGuiBackend(), prof, "send_key", dry_run=True, policy=pol)
+    assert r_pol["ok"] is False and r_pol["error_code"] == "policy_denied"
+
+    r_bnd = win_gui_run_macro(
+        MockGuiBackend(),
+        prof,
+        "click_outside",
+        dry_run=True,
+        active_window_rect=[0, 0, 800, 600],
+        strict_window_bounds=True,
+    )
+    assert r_bnd["ok"] is False and r_bnd["error_code"] == "out_of_window_bounds"
+
+    det = StuckLoopDetector(threshold=2)
+    be = MockGuiBackend(
+        windows=[{"process": "PowerShell", "title": "PS", "rect": [0, 0, 800, 600]}],
+        batch_response={"ok": True, "steps_done": 2, "completed_steps": 2, "screen": {"ui_state_hash": "deadbeef12345678"}},
+    )
+    assert win_gui_run_macro(be, prof, "send_key", stuck_detector=det)["ok"] is True
+    r_stuck = win_gui_run_macro(be, prof, "send_key", stuck_detector=det)
+    assert r_stuck["ok"] is False and r_stuck["error_code"] == "stuck_detected"
+
+
+def test_advanced_macro_conditionals_loops_capture_and_rollback(tmp_path):
+    from win_gui_discover.macro import update_macro_stats
+
+    out_file = tmp_path / "export.wav"
+    out_file.write_bytes(b"RIFF")
+
+    prof = {
+        "schema_version": "1.1",
+        "process": "Audacity",
+        "version": "3.7.0",
+        "macros": {
+            "sub_ping": {
+                "steps": [{"action": "capture_text", "query": "TrackTitle", "save_as": "title"}],
+            },
+            "workflow": {
+                "params": ["items", "out_path"],
+                "steps": [
+                    {
+                        "action": "if_window",
+                        "active_window": "Audacity",
+                        "then_steps": [{"action": "call_macro", "macro": "sub_ping"}],
+                        "else_steps": [{"action": "focus", "process": "Audacity"}],
+                    },
+                    {
+                        "action": "if_element_exists",
+                        "query": "TrackTitle",
+                        "then_steps": [{"action": "capture_text", "query": "TrackTitle", "save_as": "cap"}],
+                    },
+                    {
+                        "action": "for_each",
+                        "items": "{{items}}",
+                        "item_var": "fx",
+                        "steps": [{"action": "wait_idle", "timeout_ms": 200, "poll_ms": 10}],
+                    },
+                    {
+                        "action": "repeat_until",
+                        "max_iterations": 3,
+                        "condition": {"var_equals": {"done_flag": "yes"}},
+                        "steps": [{"action": "capture_text", "source": "clipboard", "save_as": "done_flag"}],
+                    },
+                    {"action": "assert_file_created", "path": "{{out_path}}"},
+                ],
+                "on_error": [{"action": "key", "combo": "Esc"}],
+            },
+            "cycle_a": {"steps": [{"action": "call_macro", "macro": "cycle_b"}]},
+            "cycle_b": {"steps": [{"action": "call_macro", "macro": "cycle_a"}]},
+            "fail_with_rb": {
+                "steps": [{"action": "assert_file_created", "path": str(tmp_path / "missing.wav")}],
+                "rollback": [{"action": "key", "combo": "Esc"}],
+            },
+        },
+    }
+    be = MockGuiBackend(
+        windows=[{"process": "Audacity", "title": "Audacity", "rect": [0, 0, 1000, 800]}],
+        base_elements=[{"name": "TrackTitle", "role": "Text", "value": "Vocal"}],
+        clipboard_text="yes",
+    )
+    res = win_gui_run_macro(be, prof, "workflow", params={"items": ["amp", "norm"], "out_path": str(out_file)})
+    assert res["ok"] is True
+    assert res["vars"]["cap"] == "Vocal"
+    assert any(t["action"] == "for_each" and t["iterations"] == 2 for t in res["trace"])
+    assert any(t["action"] == "repeat_until" and t["satisfied"] is True for t in res["trace"])
+
+    # Recursion detection on call_macro.
+    r_cyc = win_gui_run_macro(be, prof, "cycle_a")
+    assert r_cyc["ok"] is False and r_cyc["error_code"] == "macro_recursion"
+
+    # Rollback executes on failure.
+    r_rb = win_gui_run_macro(be, prof, "fail_with_rb")
+    assert r_rb["ok"] is False and r_rb["error_code"] == "file_missing"
+    assert r_rb["rollback_executed"] is True
+    assert r_rb["rollback_results"][0]["step"]["combo"] == "Esc"
+
+    # assert_file_created rejects empty file.
+    empty = tmp_path / "empty.wav"
+    empty.write_bytes(b"")
+    prof["macros"]["check_empty"] = {"steps": [{"action": "assert_file_created", "path": str(empty)}]}
+    r_empty = win_gui_run_macro(be, prof, "check_empty")
+    assert r_empty["ok"] is False and r_empty["error_code"] == "file_empty"
+
+    # update_macro_stats tracks runs, success_rate, avg_exec_ms.
+    s1 = update_macro_stats(prof, "workflow", True, 100.0)
+    assert s1 == {"runs": 1, "success_rate": 1.0, "avg_exec_ms": 100.0}
+    s2 = update_macro_stats(prof, "workflow", False, 200.0)
+    assert s2 == {"runs": 2, "success_rate": 0.5, "avg_exec_ms": 150.0}

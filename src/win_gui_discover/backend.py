@@ -2,14 +2,141 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import subprocess
 import threading
+import time
 from typing import Any, Callable, Protocol
 
 from .concurrency import ConcurrencyCoordinator
 from .models import normalize_process_name
+
+DEFAULT_UIA_CACHE_TTL_MS = 350.0
+
+_MUTATING_TOOLS_ALWAYS = frozenset(
+    {
+        "win_gui_click",
+        "win_gui_click_uia",
+        "win_gui_type",
+        "win_gui_key",
+        "win_gui_drag",
+        "win_gui_scroll",
+        "win_gui_focus",
+        "win_gui_batch",
+        "click",
+        "click_uia",
+        "type",
+        "key",
+        "drag",
+        "scroll",
+        "focus",
+        "batch",
+    }
+)
+
+_RESTART_ERROR_MARKERS = (
+    "comexception",
+    "rpc_e_disconnected",
+    "0x80010108",
+    "closed stdout unexpectedly",
+    "broken pipe",
+    "brokenpipeerror",
+    "unexpected eof",
+    "eof",
+    "server_exited",
+    "disconnected",
+)
+
+
+def _is_mutating_tool_call(tool_name: str, args: dict[str, Any] | None = None) -> bool:
+    name = (tool_name or "").strip().lower()
+    if name in _MUTATING_TOOLS_ALWAYS:
+        return True
+    if name in ("win_gui_clipboard", "clipboard"):
+        return str((args or {}).get("mode", "get")).strip().lower() != "get"
+    return False
+
+
+def _is_restartable_error(obj: BaseException | dict[str, Any]) -> bool:
+    if isinstance(obj, (BrokenPipeError, EOFError)):
+        return True
+    if isinstance(obj, OSError):
+        msg = str(obj).lower()
+        return any(m in msg for m in _RESTART_ERROR_MARKERS) or getattr(obj, "errno", None) in (32, 104, 109)
+    if isinstance(obj, BaseException):
+        msg = f"{type(obj).__name__}: {obj}".lower()
+        return any(m in msg for m in _RESTART_ERROR_MARKERS)
+    if isinstance(obj, dict) and not obj.get("ok", True):
+        code = str(obj.get("error_code", "")).lower()
+        err = str(obj.get("error", "")).lower()
+        blob = f"{code} {err}"
+        return any(m in blob for m in _RESTART_ERROR_MARKERS)
+    return False
+
+
+def _uia_cache_key(args: dict[str, Any] | None) -> str:
+    filtered = {k: v for k, v in (args or {}).items() if k != "agent_id"}
+    return json.dumps(filtered, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+class _UiaTtlCache:
+    """Thread-safe short-TTL cache for win_gui_uia read responses (Idea #63)."""
+
+    def __init__(self, ttl_ms: float = 0.0) -> None:
+        self._ttl_s = max(0.0, float(ttl_ms)) / 1000.0
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._hits = 0
+        self._misses = 0
+        self._invalidations = 0
+
+    @property
+    def enabled(self) -> bool:
+        return self._ttl_s > 0.0
+
+    def get(self, args: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not self.enabled:
+            return None
+        key = _uia_cache_key(args)
+        now = time.monotonic()
+        with self._lock:
+            item = self._entries.get(key)
+            if item is None:
+                self._misses += 1
+                return None
+            expires_at, val = item
+            if now >= expires_at:
+                self._entries.pop(key, None)
+                self._misses += 1
+                return None
+            self._hits += 1
+            return copy.deepcopy(val)
+
+    def put(self, args: dict[str, Any] | None, resp: dict[str, Any]) -> None:
+        if not self.enabled or not isinstance(resp, dict) or resp.get("ok") is not True:
+            return
+        key = _uia_cache_key(args)
+        with self._lock:
+            self._entries[key] = (time.monotonic() + self._ttl_s, copy.deepcopy(resp))
+
+    def invalidate(self) -> None:
+        with self._lock:
+            if self._entries:
+                self._entries.clear()
+            self._invalidations += 1
+
+    def stats(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "enabled": self.enabled,
+                "ttl_ms": round(self._ttl_s * 1000.0, 2),
+                "hits": self._hits,
+                "misses": self._misses,
+                "invalidations": self._invalidations,
+                "entries": len(self._entries),
+            }
 
 
 class GuiBackend(Protocol):
@@ -44,10 +171,15 @@ class StdioMcpBackend:
         *,
         env: dict[str, str] | None = None,
         timeout_s: float = 30.0,
+        max_restarts: int = 3,
+        uia_cache_ttl_ms: float = DEFAULT_UIA_CACHE_TTL_MS,
     ) -> None:
         self._command = list(command)
         self._env = dict(os.environ if env is None else env)
         self._timeout_s = timeout_s
+        self._max_restarts = max(0, int(max_restarts))
+        self._restart_count = 0
+        self._uia_cache = _UiaTtlCache(uia_cache_ttl_ms)
         self._proc: subprocess.Popen[str] | None = None
         self._reader_thread: threading.Thread | None = None
         self._state_lock = threading.Lock()
@@ -56,6 +188,16 @@ class StdioMcpBackend:
         self._pending: dict[int, tuple[subprocess.Popen[str], threading.Event, list[Any]]] = {}
         self._next_id = 1
         self._initialized = False
+
+    @property
+    def restart_count(self) -> int:
+        return self._restart_count
+
+    def invalidate_uia_cache(self) -> None:
+        self._uia_cache.invalidate()
+
+    def uia_cache_stats(self) -> dict[str, Any]:
+        return self._uia_cache.stats()
 
     def _wake_pending_for_proc(self, proc: subprocess.Popen[str] | None, exc: BaseException) -> None:
         if proc is None:
@@ -179,12 +321,7 @@ class StdioMcpBackend:
         self._send(proc, {"jsonrpc": "2.0", "method": "notifications/initialized"})
         self._initialized = True
 
-    def call(self, tool_name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
-        self._ensure_started()
-        proc = self._proc
-        assert proc is not None
-        resp = self._rpc(proc, "tools/call", {"name": tool_name, "arguments": dict(arguments or {})})
-
+    def _parse_rpc_result(self, resp: dict[str, Any]) -> dict[str, Any]:
         if "error" in resp:
             return {
                 "ok": False,
@@ -204,6 +341,54 @@ class StdioMcpBackend:
                 except json.JSONDecodeError:
                     return {"ok": not result.get("isError", False), "text": item["text"]}
         return {"ok": not result.get("isError", False), "raw": result}
+
+    def _restart_upstream(self) -> None:
+        self.close()
+        self._uia_cache.invalidate()
+        self._restart_count += 1
+        self._ensure_started()
+
+    def call(self, tool_name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        args = dict(arguments or {})
+        is_uia = tool_name == "win_gui_uia"
+        is_mutating = _is_mutating_tool_call(tool_name, args)
+
+        if is_uia:
+            cached = self._uia_cache.get(args)
+            if cached is not None:
+                return cached
+        elif is_mutating:
+            self._uia_cache.invalidate()
+
+        # Initial start errors (e.g. initialize failure) propagate directly without restart loop.
+        self._ensure_started()
+
+        parsed: dict[str, Any] | None = None
+        for attempt in range(2):
+            proc = self._proc
+            if proc is None:
+                self._ensure_started()
+                proc = self._proc
+            assert proc is not None
+            try:
+                resp = self._rpc(proc, "tools/call", {"name": tool_name, "arguments": args})
+                parsed = self._parse_rpc_result(resp)
+            except BaseException as exc:
+                if attempt == 0 and self._restart_count < self._max_restarts and _is_restartable_error(exc):
+                    self._restart_upstream()
+                    continue
+                raise
+            if attempt == 0 and self._restart_count < self._max_restarts and _is_restartable_error(parsed):
+                self._restart_upstream()
+                continue
+            break
+
+        assert parsed is not None
+        if is_uia and parsed.get("ok") is True:
+            self._uia_cache.put(args, parsed)
+        elif is_mutating:
+            self._uia_cache.invalidate()
+        return parsed
 
     def close(self) -> None:
         with self._init_lock:
@@ -229,17 +414,45 @@ class CoordinatedBackend:
         *,
         agent_id: str = "default",
         timeout_s: float | None = None,
+        uia_cache_ttl_ms: float | None = None,
     ) -> None:
         self._inner = inner
         self.coordinator = coordinator or ConcurrencyCoordinator()
         self.agent_id = agent_id
         self._timeout_s = timeout_s
+        if uia_cache_ttl_ms is None:
+            effective_ttl = 0.0 if isinstance(inner, MockGuiBackend) else DEFAULT_UIA_CACHE_TTL_MS
+        else:
+            effective_ttl = float(uia_cache_ttl_ms)
+        self._uia_cache = _UiaTtlCache(effective_ttl)
+
+    def invalidate_uia_cache(self) -> None:
+        self._uia_cache.invalidate()
+        inner_inv = getattr(self._inner, "invalidate_uia_cache", None)
+        if callable(inner_inv):
+            inner_inv()
+
+    def uia_cache_stats(self) -> dict[str, Any]:
+        return self._uia_cache.stats()
 
     def call(self, tool_name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         args = dict(arguments or {})
         aid = str(args.get("agent_id", self.agent_id))
+        is_uia = tool_name == "win_gui_uia"
+        is_mutating = _is_mutating_tool_call(tool_name, args)
         with self.coordinator.acquire(tool_name, args, agent_id=aid, timeout_s=self._timeout_s):
-            return self._inner.call(tool_name, args)
+            if is_uia:
+                cached = self._uia_cache.get(args)
+                if cached is not None:
+                    return cached
+            elif is_mutating:
+                self._uia_cache.invalidate()
+            resp = self._inner.call(tool_name, args)
+            if is_uia and isinstance(resp, dict) and resp.get("ok") is True:
+                self._uia_cache.put(args, resp)
+            elif is_mutating:
+                self._uia_cache.invalidate()
+            return resp
 
 
 class MockGuiBackend:
@@ -257,8 +470,10 @@ class MockGuiBackend:
         fail_on: dict[str, dict[str, Any]] | None = None,
         clipboard_text: str = "",
         clipboard_private: bool = False,
+        uia_cache_ttl_ms: float = 0.0,
     ) -> None:
         self._state_lock = threading.Lock()
+        self._uia_cache = _UiaTtlCache(uia_cache_ttl_ms)
         self.windows = list(windows or [])
         self.active_window = dict(active_window or (self.windows[0] if self.windows else {}))
         self.base_elements = list(base_elements or [])
@@ -288,6 +503,12 @@ class MockGuiBackend:
 
     def call(self, tool_name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         args = dict(arguments or {})
+        if tool_name == "win_gui_uia" and tool_name not in self.fail_on:
+            cached = self._uia_cache.get(args)
+            if cached is not None:
+                return cached
+        elif _is_mutating_tool_call(tool_name, args):
+            self._uia_cache.invalidate()
         with self._state_lock:
             self.calls.append((tool_name, args))
 
@@ -352,7 +573,7 @@ class MockGuiBackend:
                 elems = list(self.base_elements)
                 if self.open_menu is not None:
                     elems = elems + list(self.menu_items.get(self.open_menu, []))
-                return {
+                resp = {
                     "ok": True,
                     "action": "uia",
                     "elements": elems,
@@ -361,6 +582,8 @@ class MockGuiBackend:
                     "uia_backend": "mock",
                     "screen": self._screen(),
                 }
+                self._uia_cache.put(args, resp)
+                return resp
 
             if tool_name == "win_gui_click_uia":
                 expect = normalize_process_name(str(args.get("expect_process", "")))

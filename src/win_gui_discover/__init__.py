@@ -1,6 +1,7 @@
 """MVP App Capability Map layer built on top of win-ssh-gui."""
 
 from .backend import CallbackBackend, CoordinatedBackend, GuiBackend, MockGuiBackend, StdioMcpBackend
+from .bench import BenchmarkRunner, compute_percentile, verify_artifact_sha256
 from .concurrency import (
     DEFAULT_CROSS_PROCESS_MUTEX,
     EXCLUSIVE_TOOLS,
@@ -10,8 +11,10 @@ from .concurrency import (
     classify_operation,
 )
 from .discover import win_gui_discover
+from .launcher import find_child_pids, graceful_close_or_kill, launch_detached
 from .macro import MacroCompileError, compile_macro, win_gui_run_macro
 from .menu_parser import deduplicate_hotkeys, extract_mnemonic, normalize_access_key, normalize_shortcut, parse_menu_label
+from .mock_backend import ProfileMockBackend
 from .models import (
     DEFAULT_ANCHOR_FALLBACK_ORDER,
     PACKAGE_VERSION,
@@ -42,8 +45,17 @@ from .schema import (
     save_profile,
     validate_profile,
 )
+from .telemetry import (
+    DEFAULT_METRICS_LOG_ENV,
+    TelemetryLogger,
+    estimate_tokens,
+    extract_shot_bytes,
+    format_audit_timeline,
+    load_audit_entries,
+)
 
 __all__ = [
+    "BenchmarkRunner",
     "CallbackBackend",
     "ConcurrencyCoordinator",
     "CoordinatedBackend",
@@ -51,6 +63,7 @@ __all__ = [
     "DEFAULT_ANCHOR_FALLBACK_ORDER",
     "DEFAULT_CROSS_PROCESS_MUTEX",
     "DEFAULT_DESTRUCTIVE_PATTERNS",
+    "DEFAULT_METRICS_LOG_ENV",
     "DEFAULT_PROFILES_DIR",
     "DEFAULT_SCHEMA_PATH",
     "EXCLUSIVE_TOOLS",
@@ -61,15 +74,25 @@ __all__ = [
     "PACKAGE_VERSION",
     "PARALLEL_SAFE_TOOLS",
     "PROFILE_SCHEMA_VERSION",
+    "ProfileMockBackend",
     "SafetyVerdict",
     "StdioMcpBackend",
+    "TelemetryLogger",
     "check_dangerous_hotkey",
     "check_destructive_label",
     "classify_operation",
     "compile_macro",
+    "compute_percentile",
     "deduplicate_hotkeys",
+    "estimate_tokens",
     "extract_mnemonic",
+    "extract_shot_bytes",
+    "find_child_pids",
+    "format_audit_timeline",
+    "graceful_close_or_kill",
+    "launch_detached",
     "list_profiles",
+    "load_audit_entries",
     "load_profile",
     "load_schema",
     "merge_profiles",
@@ -86,6 +109,7 @@ __all__ = [
     "save_profile",
     "slugify_action_name",
     "validate_profile",
+    "verify_artifact_sha256",
     "win_gui_discover",
     "win_gui_run_macro",
 ]

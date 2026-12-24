@@ -328,3 +328,283 @@ def test_mcp_profile_record_macro_and_auto_fallback_wiring(tmp_path):
         {"profile": "notepad_11.0.json", "macro": "safe_open", "dry_run": True, "auto_fallback": "true"},
     )
     assert r_ok_fb["isError"] is False and r_ok_fb["structuredContent"]["ok"] is True
+
+
+def test_mcp_telemetry_metrics_log_and_estimated_tokens(tmp_path):
+    from win_gui_discover.telemetry import format_audit_timeline, load_audit_entries
+
+    metrics_path = tmp_path / "logs" / "metrics.jsonl"
+    server = DiscoverMcpServer(backend=MockGuiBackend(), profiles_dir=tmp_path, metrics_log=metrics_path)
+
+    r_ok = server.call_tool("win_gui_profile_list", {"agent_id": "agent-a"})
+    assert r_ok["isError"] is False
+    assert isinstance(r_ok["structuredContent"]["estimated_tokens"], int)
+    assert r_ok["structuredContent"]["estimated_tokens"] > 0
+
+    r_err = server.call_tool("win_gui_profile_get", {"profile": "does_not_exist.json", "agent_id": "agent-b"})
+    assert r_err["isError"] is True
+    assert isinstance(r_err["structuredContent"]["estimated_tokens"], int)
+
+    entries = load_audit_entries(metrics_path)
+    assert len(entries) == 2
+    required_keys = {"ts", "tool", "exec_ms", "shot_bytes", "estimated_tokens", "is_error", "agent_id", "summary"}
+    for entry in entries:
+        assert required_keys <= set(entry.keys())
+    assert entries[0]["tool"] == "win_gui_profile_list"
+    assert entries[0]["is_error"] is False
+    assert entries[0]["agent_id"] == "agent-a"
+    assert entries[1]["tool"] == "win_gui_profile_get"
+    assert entries[1]["is_error"] is True
+    assert entries[1]["agent_id"] == "agent-b"
+
+    timeline = format_audit_timeline(metrics_path)
+    assert "win_gui_profile_list" in timeline
+    assert "ERR win_gui_profile_get" in timeline
+
+
+def test_mcp_forgiving_arg_aliases_preserve_security(tmp_path):
+    backend = MockGuiBackend(
+        windows=[{"process": "Notepad", "pid": 7, "title": "Untitled - Notepad", "rect": [0, 0, 800, 600]}],
+        base_elements=[{"index": 1, "role": "MenuItem", "name": "File", "rect": [10, 30, 40, 20]}],
+    )
+    server = DiscoverMcpServer(backend=backend, profiles_dir=tmp_path)
+
+    # app -> process in win_gui_discover
+    disc = server.call_tool(
+        "win_gui_discover",
+        {"app": "Notepad", "mode": "passive", "uia_enrich": False, "version": "11.0", "save": True},
+    )
+    assert disc["isError"] is False
+    assert "app->process" in disc["structuredContent"]["normalized_args"]
+
+    # profile_name, macro_name, steps[*].keys -> combo in record_macro
+    rec = server.call_tool(
+        "win_gui_profile_record_macro",
+        {
+            "profile_name": "notepad_11.0.json",
+            "macro_name": "open_it",
+            "steps": [{"action": "focus", "app": "Notepad"}, {"action": "key", "keys": "Ctrl+O"}],
+        },
+    )
+    assert rec["isError"] is False, rec
+    assert "profile_name->profile" in rec["structuredContent"]["normalized_args"]
+    assert "macro_name->macro" in rec["structuredContent"]["normalized_args"]
+    assert "steps[0].app->process" in rec["structuredContent"]["normalized_args"]
+    assert "steps[1].keys->combo" in rec["structuredContent"]["normalized_args"]
+
+    # profile_name + query -> menu_item in profile_query
+    prof = disc["structuredContent"]["profile"]
+    prof["menus"] = [{"name": "File", "clean_name": "File", "items": [{"name": "Save", "clean_name": "Save"}]}]
+    prof["macros"]["danger"] = {"destructive": True, "steps": [{"action": "key", "combo": "Alt+F4"}]}
+    save_profile(prof, profiles_dir=tmp_path)
+
+    q = server.call_tool("win_gui_profile_query", {"profile_name": "notepad_11.0.json", "query": "save"})
+    assert q["isError"] is False
+    assert q["structuredContent"]["found"] is True
+    assert "query->menu_item" in q["structuredContent"]["normalized_args"]
+
+    # Security NOT weakened: confirm="false" still fails closed and path traversal still blocked.
+    r_false = server.call_tool(
+        "win_gui_run_macro",
+        {"profile_name": "notepad_11.0.json", "macro_name": "danger", "parameters": {}, "confirm": "false"},
+    )
+    assert r_false["isError"] is True
+    assert r_false["structuredContent"]["error_code"] == "confirmation_required"
+
+    r_trav = server.call_tool(
+        "win_gui_profile_get",
+        {"profile_name": "../outside.json"},
+    )
+    assert r_trav["isError"] is True
+    assert r_trav["structuredContent"]["error_code"] == "invalid_path"
+
+
+def test_mcp_launch_tool_and_schema(tmp_path, monkeypatch):
+    from win_gui_discover import mcp_server
+
+    launch_tool = next(t for t in mcp_server.TOOLS if t["name"] == "win_gui_launch")
+    raw_schema = json.dumps(launch_tool["inputSchema"])
+    assert '"oneOf"' not in raw_schema and '"anyOf"' not in raw_schema
+
+    captured = {}
+
+    def fake_launch(**kwargs):
+        captured.update(kwargs)
+        return {"ok": True, "launched": True, "exe": kwargs["exe"], "pid": 999, "method": "breakaway_detached"}
+
+    monkeypatch.setattr(mcp_server, "launch_detached", fake_launch)
+    server = DiscoverMcpServer(backend=MockGuiBackend(), profiles_dir=tmp_path)
+
+    res = server.call_tool(
+        "win_gui_launch",
+        {"executable": "notepad.exe", "args": ["foo.txt"], "cwd": str(tmp_path), "wait_window_process": "Notepad", "wait_timeout_ms": 2500},
+    )
+    assert res["isError"] is False
+    assert res["structuredContent"]["pid"] == 999
+    assert captured["exe"] == "notepad.exe"
+    assert captured["args"] == ["foo.txt"]
+    assert captured["cwd"] == str(tmp_path)
+    assert captured["wait_window_process"] == "Notepad"
+    assert captured["wait_timeout_ms"] == 2500
+    assert captured["backend"] is not None
+
+
+def test_mcp_profile_diff_safe_coupling(tmp_path, monkeypatch):
+    from win_gui_discover import schema as schema_mod
+
+    p1 = {"schema_version": "1.0", "process": "Notepad", "version": "1.0"}
+    p2 = {"schema_version": "1.0", "process": "Notepad", "version": "2.0"}
+    save_profile(p1, profiles_dir=tmp_path)
+    save_profile(p2, profiles_dir=tmp_path)
+    server = DiscoverMcpServer(backend=MockGuiBackend(), profiles_dir=tmp_path)
+
+    # Without profile_diff: fail cleanly, no crash.
+    monkeypatch.delattr(schema_mod, "profile_diff", raising=False)
+    r_missing = server.call_tool("win_gui_profile_diff", {"old_profile": "notepad_1.0.json", "new_profile": "notepad_2.0.json"})
+    assert r_missing["isError"] is True
+    assert r_missing["structuredContent"]["error_code"] == "not_available"
+
+    # With profile_diff: runs cleanly and still enforces path confinement.
+    monkeypatch.setattr(
+        schema_mod,
+        "profile_diff",
+        lambda old_d, new_d: {"summary": f"{old_d['version']}->{new_d['version']}", "added": {}},
+        raising=False,
+    )
+    r_ok = server.call_tool("win_gui_profile_diff", {"old": "notepad_1.0.json", "new": "notepad_2.0.json"})
+    assert r_ok["isError"] is False
+    assert r_ok["structuredContent"]["summary"] == "1.0->2.0"
+
+    r_bad = server.call_tool("win_gui_profile_diff", {"old_profile": "../bad.json", "new_profile": "notepad_2.0.json"})
+    assert r_bad["isError"] is True
+    assert r_bad["structuredContent"]["error_code"] == "invalid_path"
+
+
+def test_mcp_progress_streaming_notifications(tmp_path):
+    events = []
+    server = DiscoverMcpServer(
+        backend=MockGuiBackend(),
+        profiles_dir=tmp_path,
+        progress_callback=events.append,
+    )
+    resp = server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "tools/call",
+            "params": {
+                "name": "win_gui_profile_list",
+                "arguments": {},
+                "_meta": {"progressToken": "tok-1"},
+            },
+        }
+    )
+    assert resp is not None and resp["result"]["isError"] is False
+    assert len(events) == 2
+    assert events[0]["method"] == "notifications/progress"
+    assert events[0]["params"]["progressToken"] == "tok-1"
+    assert events[0]["params"]["progress"] == 0.0
+    assert events[1]["params"]["progress"] == 1.0
+
+    # No token -> no notifications emitted.
+    events.clear()
+    server.handle_request({"jsonrpc": "2.0", "id": 100, "method": "tools/call", "params": {"name": "win_gui_profile_list", "arguments": {}}})
+    assert events == []
+
+
+def test_mcp_predictive_profile_prefetch_on_launch(tmp_path, monkeypatch):
+    import time
+    from win_gui_discover import mcp_server
+
+    prof = {"schema_version": "1.0", "process": "Notepad", "version": "11.0"}
+    pfile = save_profile(prof, profiles_dir=tmp_path)
+
+    monkeypatch.setattr(
+        mcp_server,
+        "launch_detached",
+        lambda **kw: {"ok": True, "launched": True, "exe": kw["exe"], "pid": 321, "method": "breakaway_detached"},
+    )
+    server = DiscoverMcpServer(backend=MockGuiBackend(), profiles_dir=tmp_path)
+    res = server.call_tool("win_gui_launch", {"exe": "C:\\Windows\\notepad.exe"})
+    assert res["isError"] is False
+
+    # Wait briefly for daemon prefetch thread.
+    deadline = time.monotonic() + 2.0
+    key = str(pfile.resolve())
+    while time.monotonic() < deadline and key not in server._prefetched_profiles:
+        time.sleep(0.02)
+    assert key in server._prefetched_profiles
+    assert server._prefetched_by_app.get("notepad") == key
+
+    # Recording a macro invalidates cached profile cleanly.
+    rec = server.call_tool(
+        "win_gui_profile_record_macro",
+        {"profile": "notepad_11.0.json", "macro": "m1", "steps": [{"action": "key", "combo": "Esc"}]},
+    )
+    assert rec["isError"] is False
+    assert key not in server._prefetched_profiles
+
+
+def test_mcp_wave2_lazy_tools_and_flat_schemas(tmp_path, monkeypatch):
+    from win_gui_discover import mcp_server
+
+    expected = {
+        "win_gui_help_search",
+        "win_gui_route_command",
+        "win_gui_uia_diff",
+        "win_gui_app_state",
+        "win_gui_record_lesson",
+        "win_gui_dialog_form",
+    }
+    tool_map = {t["name"]: t for t in mcp_server.TOOLS}
+    assert expected <= set(tool_map.keys())
+    for tname in expected:
+        raw_schema = json.dumps(tool_map[tname]["inputSchema"])
+        assert '"oneOf"' not in raw_schema and '"anyOf"' not in raw_schema
+
+    prof = {"schema_version": "1.0", "process": "Notepad", "version": "11.0"}
+    save_profile(prof, profiles_dir=tmp_path)
+    server = DiscoverMcpServer(backend=MockGuiBackend(), profiles_dir=tmp_path)
+
+    # Path traversal blocked on profile-taking Wave 2 tools.
+    monkeypatch.setattr(mcp_server, "_lazy_import_attr", lambda mod, attr: (lambda *a, **kw: {"ok": True}))
+    for tname, extra in (
+        ("win_gui_route_command", {"query": "save"}),
+        ("win_gui_record_lesson", {"symptom": "s", "fix": "f"}),
+        ("win_gui_dialog_form", {"dialog_title": "Save As", "uia_elements": []}),
+    ):
+        r_bad = server.call_tool(tname, {"profile_name": "../evil.json", **extra})
+        assert r_bad["isError"] is True, (tname, r_bad)
+        assert r_bad["structuredContent"]["error_code"] == "invalid_path", (tname, r_bad)
+
+    # Missing module degrades gracefully with not_available.
+    monkeypatch.setattr(mcp_server, "_lazy_import_attr", lambda mod, attr: None)
+    r_na = server.call_tool("win_gui_help_search", {"paths": [str(tmp_path)], "query": "export"})
+    assert r_na["isError"] is True
+    assert r_na["structuredContent"]["error_code"] == "not_available"
+
+
+def test_cli_profile_diff_and_help_search_lazy(tmp_path, monkeypatch, capsys):
+    import importlib
+    from win_gui_discover import cli
+
+    p1 = save_profile({"schema_version": "1.0", "process": "Notepad", "version": "1.0"}, profiles_dir=tmp_path)
+    p2 = save_profile({"schema_version": "1.0", "process": "Notepad", "version": "2.0"}, profiles_dir=tmp_path)
+    rc_diff = cli.main(["profile-diff", str(p1), str(p2)])
+    assert rc_diff == 0
+    out_diff = json.loads(capsys.readouterr().out)
+    assert out_diff["ok"] is True
+
+    # Simulate missing help_search module -> clean rc=2 JSON error.
+    orig_import = importlib.import_module
+
+    def fake_import(name, package=None):
+        if name == ".help_search":
+            raise ImportError("missing help_search")
+        return orig_import(name, package=package)
+
+    monkeypatch.setattr(cli.importlib, "import_module", fake_import)
+    rc_hs = cli.main(["help-search", "export", "--path", str(tmp_path)])
+    assert rc_hs == 2
+    out_hs = json.loads(capsys.readouterr().out)
+    assert out_hs["error_code"] == "not_available"

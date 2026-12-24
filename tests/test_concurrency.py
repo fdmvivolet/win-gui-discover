@@ -567,3 +567,118 @@ def test_windows_named_mutex_reentrancy_timeout_and_abandoned():
     t2.start()
     t2.join(timeout=2.0)
     assert reacquired == [True]
+
+
+def test_uia_ttl_cache_hit_invalidation_and_deepcopy():
+    raw = MockGuiBackend(
+        windows=[{"process": "Notepad", "title": "Notepad", "rect": [0, 0, 800, 600]}],
+        base_elements=[{"index": 1, "role": "Button", "name": "OK"}],
+    )
+    # Opt-in 500ms TTL on CoordinatedBackend wrapping MockGuiBackend (default for MockGuiBackend is 0ms).
+    backend = CoordinatedBackend(raw, ConcurrencyCoordinator(), uia_cache_ttl_ms=500.0)
+
+    r1 = backend.call("win_gui_uia", {"depth": 4, "agent_id": "a1"})
+    r1["elements"][0]["name"] = "MUTATED_BY_CALLER"
+    r2 = backend.call("win_gui_uia", {"depth": 4, "agent_id": "a2"})
+    assert r2["elements"][0]["name"] == "OK"
+    assert sum(1 for n, _ in raw.calls if n == "win_gui_uia") == 1
+    assert backend.uia_cache_stats()["hits"] == 1
+    assert backend.uia_cache_stats()["misses"] == 1
+
+    # Different query args bypass hit and read again.
+    backend.call("win_gui_uia", {"depth": 8})
+    assert sum(1 for n, _ in raw.calls if n == "win_gui_uia") == 2
+
+    # Non-mutating reads (status / clipboard get) do NOT invalidate cache.
+    backend.call("win_gui_status", {})
+    backend.call("win_gui_clipboard", {"mode": "get"})
+    backend.call("win_gui_uia", {"depth": 4})
+    assert sum(1 for n, _ in raw.calls if n == "win_gui_uia") == 2
+
+    # Mutating call invalidates cache immediately.
+    backend.call("win_gui_clipboard", {"mode": "set", "text": "x"})
+    backend.call("win_gui_uia", {"depth": 4})
+    assert sum(1 for n, _ in raw.calls if n == "win_gui_uia") == 3
+
+    # TTL expiry forces fresh read.
+    short_backend = CoordinatedBackend(raw, ConcurrencyCoordinator(), uia_cache_ttl_ms=25.0)
+    short_backend.call("win_gui_uia", {"depth": 2})
+    time.sleep(0.05)
+    short_backend.call("win_gui_uia", {"depth": 2})
+    assert sum(1 for n, _ in raw.calls if n == "win_gui_uia") == 5
+
+    # MockGuiBackend direct default stays uncached (0ms).
+    direct = MockGuiBackend(base_elements=[{"index": 1, "role": "Button", "name": "A"}])
+    direct.call("win_gui_uia", {})
+    direct.base_elements[0]["name"] = "B"
+    assert direct.call("win_gui_uia", {})["elements"][0]["name"] == "B"
+
+
+def test_stdio_mcp_backend_auto_restart_on_disconnect_and_com_error(tmp_path):
+    import sys
+    from win_gui_discover.backend import StdioMcpBackend
+
+    counter_file = tmp_path / "spawn_count.txt"
+    crash_once_server = f"""
+import json, pathlib, sys
+cf = pathlib.Path({str(counter_file)!r})
+n = int(cf.read_text()) + 1 if cf.exists() else 1
+cf.write_text(str(n))
+for line in sys.stdin:
+    msg = json.loads(line)
+    rid = msg.get("id")
+    if rid is None:
+        continue
+    if msg.get("method") == "initialize":
+        sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": rid, "result": {{"protocolVersion": "2025-03-26", "capabilities": {{}}}}}}) + "\\n")
+        sys.stdout.flush()
+    elif msg.get("method") == "tools/call":
+        if n == 1:
+            sys.exit(1)
+        if n == 2:
+            sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": rid, "result": {{"structuredContent": {{"ok": False, "error_code": "COMException", "error": "RPC_E_DISCONNECTED 0x80010108"}}}}}}) + "\\n")
+            sys.stdout.flush()
+        else:
+            sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": rid, "result": {{"structuredContent": {{"ok": True, "spawn": n}}}}}}) + "\\n")
+            sys.stdout.flush()
+"""
+    backend = StdioMcpBackend([sys.executable, "-u", "-c", crash_once_server], timeout_s=5.0, max_restarts=2)
+    try:
+        r1 = backend.call("win_gui_status", {})
+        # Spawn 1 exited with EOF -> restart 1 -> Spawn 2 returned COMException!
+        # Single transparent retry per call, so r1 returns the COMException response.
+        assert r1["ok"] is False and r1["error_code"] == "COMException"
+        assert backend.restart_count == 1
+
+        # Next call hits COMException on spawn 2 -> restart 2 -> Spawn 3 succeeds!
+        r2 = backend.call("win_gui_status", {})
+        assert r2 == {"ok": True, "spawn": 3}
+        assert backend.restart_count == 2
+    finally:
+        backend.close()
+
+    # max_restarts=0 prevents restart on crash.
+    counter2 = tmp_path / "spawn_count_zero.txt"
+    eof_server = f"""
+import json, pathlib, sys
+cf = pathlib.Path({str(counter2)!r})
+n = int(cf.read_text()) + 1 if cf.exists() else 1
+cf.write_text(str(n))
+for line in sys.stdin:
+    msg = json.loads(line)
+    rid = msg.get("id")
+    if rid is None:
+        continue
+    if msg.get("method") == "initialize":
+        sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": rid, "result": {{"protocolVersion": "2025-03-26", "capabilities": {{}}}}}}) + "\\n")
+        sys.stdout.flush()
+    elif msg.get("method") == "tools/call":
+        sys.exit(1)
+"""
+    no_restart = StdioMcpBackend([sys.executable, "-u", "-c", eof_server], timeout_s=5.0, max_restarts=0)
+    try:
+        with pytest.raises(RuntimeError, match="closed stdout unexpectedly"):
+            no_restart.call("win_gui_status", {})
+        assert no_restart.restart_count == 0
+    finally:
+        no_restart.close()

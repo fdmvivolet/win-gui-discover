@@ -9,8 +9,8 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.0",
-      "description": "Profile schema version."
+      "enum": ["1.0", "1.1"],
+      "description": "Profile schema version (1.0 or 1.1)."
     },
     "process": {
       "type": "string",
@@ -33,6 +33,41 @@
     "framework": {
       "type": "string",
       "description": "Detected UI framework (e.g. 'WinUI3', 'Win32', 'WPF', 'Eclipse/SWT', 'Electron', 'Qt')."
+    },
+    "app": {
+      "type": "object",
+      "description": "Optional OpenGUIProfile v1.1 application metadata (engine, command palette, modal dismissal, help paths).",
+      "additionalProperties": false,
+      "properties": {
+        "engine": {
+          "type": "string",
+          "description": "Detected UI engine (e.g. 'win32', 'winforms', 'wpf', 'qt', 'electron', 'java_swing', 'eclipse', 'webview2', 'directx', 'uwp', 'unknown')."
+        },
+        "command_palette": {
+          "$ref": "#/$defs/command_palette_entry"
+        },
+        "dismiss_modals": {
+          "type": "array",
+          "description": "Known splash, welcome, or blocking modal dismissal rules.",
+          "items": {
+            "oneOf": [
+              { "type": "string" },
+              { "type": "object" }
+            ]
+          },
+          "default": []
+        },
+        "help_paths": {
+          "type": "array",
+          "description": "Known help/documentation paths or URLs.",
+          "items": { "type": "string" },
+          "default": []
+        }
+      }
+    },
+    "ui_state_hash": {
+      "type": "string",
+      "description": "Optional deterministic short hash of visible UIA state."
     },
     "locale": {
       "type": "string",
@@ -111,6 +146,30 @@
         "$ref": "#/$defs/macro_entry"
       },
       "default": {}
+    },
+    "dialogs": {
+      "type": "object",
+      "description": "Optional map of dialog name to dialog recipe object.",
+      "additionalProperties": {
+        "type": "object"
+      },
+      "default": {}
+    },
+    "lessons": {
+      "type": "array",
+      "description": "Optional list of learned error/fix rules for lesson_memory.",
+      "items": {
+        "$ref": "#/$defs/lesson_entry"
+      },
+      "default": []
+    },
+    "macro_stats": {
+      "type": "object",
+      "description": "Optional execution telemetry per macro name.",
+      "additionalProperties": {
+        "$ref": "#/$defs/macro_stat_entry"
+      },
+      "default": {}
     }
   },
   "$defs": {
@@ -184,6 +243,12 @@
         },
         "enabled": { "type": "boolean" },
         "destructive": { "type": "boolean" },
+        "requires_confirm": { "type": "boolean" },
+        "enum_values": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "tab_index": { "type": "integer" },
         "skipped_reason": { "type": "string" },
         "items": {
           "type": "array",
@@ -240,6 +305,12 @@
         "relative_rect": { "$ref": "#/$defs/relative_rect" },
         "window_id": { "type": "string" },
         "destructive": { "type": "boolean" },
+        "requires_confirm": { "type": "boolean" },
+        "enum_values": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "tab_index": { "type": "integer" },
         "layout_sensitive": {
           "type": "boolean",
           "description": "True for bare single-key shortcuts (e.g. 't', 'g', '?') that break under non-Latin keyboard layouts like RU."
@@ -270,6 +341,7 @@
             "key",
             "clipboard",
             "sleep",
+            "set_value",
             "api_cli"
           ]
         },
@@ -284,6 +356,16 @@
         },
         "combo": { "type": "string" },
         "text": { "type": "string" },
+        "value": { "type": "string" },
+        "automation_id": { "type": "string" },
+        "readback": { "type": "boolean" },
+        "set_value_methods": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["value_pattern", "select_all_paste", "virtual_keys"]
+          }
+        },
         "mode": { "type": "string", "enum": ["get", "set"] },
         "command": {
           "type": "array",
@@ -380,6 +462,40 @@
           "maxItems": 100,
           "items": { "$ref": "#/$defs/macro_step" }
         }
+      }
+    },
+    "command_palette_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hotkey": { "type": "string" },
+        "method": { "type": "string" }
+      }
+    },
+    "lesson_entry": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "error_code": { "type": "string" },
+        "pattern": { "type": "string" },
+        "fix": { "type": "string" },
+        "macro": { "type": "string" },
+        "step_action": { "type": "string" },
+        "context": { "type": "string" },
+        "confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "hits": { "type": "integer", "minimum": 0 },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" },
+        "source": { "type": "string" }
+      }
+    },
+    "macro_stat_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "success_rate": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "avg_exec_ms": { "type": "number", "minimum": 0.0 },
+        "runs": { "type": "integer", "minimum": 0 }
       }
     }
   }

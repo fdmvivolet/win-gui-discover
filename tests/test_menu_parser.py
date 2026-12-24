@@ -6,7 +6,9 @@ import pytest
 
 from win_gui_discover.menu_parser import (
     deduplicate_hotkeys,
+    extract_hotkey,
     extract_mnemonic,
+    extract_shortcut_from_text,
     normalize_access_key,
     normalize_shortcut,
     parse_menu_label,
@@ -88,3 +90,33 @@ def test_deduplicate_hotkeys_prefers_higher_confidence():
         ]
     )
     assert out["save"]["combo"] == "Ctrl+Shift+S"
+
+
+def test_extract_shortcut_from_tooltip_and_help_text():
+    assert extract_shortcut_from_text("Export audio file (Ctrl+Shift+E)") == "Ctrl+Shift+E"
+    assert extract_shortcut_from_text("Undo last action - Ctrl-Z") == "Ctrl+Z"
+    assert extract_shortcut_from_text("Redo: Ctrl+Y, Ctrl+Shift+Z") == "Ctrl+Y"
+    assert extract_shortcut_from_text("Build project [F7]") == "F7"
+    assert extract_shortcut_from_text("Delete the selected item") == ""
+
+    parsed_tip = parse_menu_label("Export Audio...", tooltip="Shortcut: control + shift + e")
+    assert parsed_tip.shortcut == "Ctrl+Shift+E"
+    assert parsed_tip.shortcut_source == "tooltip"
+
+    parsed_help = parse_menu_label("Find", help_text="Open search bar (Ctrl+F)")
+    assert parsed_help.shortcut == "Ctrl+F"
+    assert parsed_help.shortcut_source == "help_text"
+
+    # Native accelerator_key wins over tooltip/help_text; tab label wins over tooltip/help_text.
+    parsed_prio = parse_menu_label(
+        "Export Audio...\tCtrl+Shift+E",
+        accelerator_key="Ctrl+E",
+        tooltip="Alt+E",
+        help_text="Ctrl+Alt+E",
+    )
+    assert parsed_prio.shortcut == "Ctrl+E"
+    assert parsed_prio.shortcut_source == "uia_accelerator_key"
+
+    assert extract_hotkey(name="Save\tCtrl+S") == ("Ctrl+S", "menu_label")
+    assert extract_hotkey(name="Play", help_text="Toggle playback (Ctrl+Space)") == ("Ctrl+Space", "help_text")
+

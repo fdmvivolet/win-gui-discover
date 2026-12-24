@@ -350,3 +350,284 @@ def test_discover_reads_native_v26_accelerator_and_access_keys():
     assert res["profile"]["hotkeys"]["open"]["combo"] == "Ctrl+O"
     file_ctrl = next(c for c in res["profile"]["controls"] if c.get("automation_id") == "File")
     assert file_ctrl["access_key"] == "Alt+F"
+
+
+def test_get_pe_file_version_real_and_fallback(tmp_path):
+    import sys
+
+    from win_gui_discover.discover import get_pe_file_version
+
+    assert get_pe_file_version(None) == "unknown"
+    assert get_pe_file_version("") == "unknown"
+    assert get_pe_file_version(tmp_path / "does_not_exist.exe") == "unknown"
+    fake = tmp_path / "not_a_pe.exe"
+    fake.write_bytes(b"not a valid pe binary")
+    assert get_pe_file_version(fake) == "unknown"
+
+    if sys.platform == "win32":
+        ver = get_pe_file_version(r"C:\Windows\System32\kernel32.dll")
+        assert ver != "unknown"
+        assert len(ver.split(".")) >= 3
+
+
+def test_discover_targeted_menus_and_auto_focus():
+    backend = _notepad_mock()
+    # Start with WindowsTerminal active so mode="menus" must auto-focus Notepad.
+    backend.active_window = backend.windows[1]
+
+    res = win_gui_discover(backend, process="Notepad", mode="menus", menus=["&Edit"], uia_enrich=False)
+    assert res["ok"] is True
+    assert validate_profile(res["profile"]) == []
+    assert any(name == "win_gui_focus" for name, _ in backend.calls)
+
+    walk = res["menu_walk"]
+    assert walk["opened_menus"] == 1
+    assert walk["targeted_menus"] == ["edit"]
+    assert "File" in walk["skipped_unselected"]
+    assert "Delete" in walk["skipped_unselected"]
+    clicked = [args["query"] for name, args in backend.calls if name == "win_gui_click_uia"]
+    assert clicked == ["Edit"]
+
+    # mode="passive" remains strictly non-intrusive by default even when target is inactive.
+    backend2 = _notepad_mock()
+    backend2.active_window = backend2.windows[1]
+    res_passive = win_gui_discover(backend2, process="Notepad", mode="passive", uia_enrich=False)
+    assert res_passive["ok"] is False and res_passive["error_code"] == "wrong_target"
+    assert all(name != "win_gui_focus" for name, _ in backend2.calls)
+
+    # Explicit auto_focus=True overrides passive default when requested.
+    res_passive_foc = win_gui_discover(backend2, process="Notepad", mode="passive", auto_focus=True, uia_enrich=False)
+    assert res_passive_foc["ok"] is True
+    assert any(name == "win_gui_focus" for name, _ in backend2.calls)
+
+
+def test_discover_engine_state_hash_requires_confirm_enum_values_and_starter_macros():
+    from win_gui_discover.discover import compute_ui_state_hash, detect_app_engine, synthesize_starter_macros
+
+    assert detect_app_engine(window_class="Qt5QWindowIcon", process="audacity") == "qt"
+    assert detect_app_engine(window_class="HwndWrapper[MyApp;;abc]") == "wpf"
+    assert detect_app_engine(window_class="WindowsForms10.Window.8.app.0") == "winforms"
+    assert detect_app_engine(window_class="Chrome_WidgetWin_1", executable=r"C:\Apps\VSCode\resources\app.asar") == "electron"
+    assert detect_app_engine(window_class="SunAwtFrame", process="javaw") == "java_swing"
+    assert detect_app_engine(process="AnyLogic", window_class="SWT_Window0") == "eclipse"
+    assert detect_app_engine(window_class="Chrome_WidgetWin_1", framework="WebView2") == "webview2"
+    assert detect_app_engine(window_class="UnrealWindow", process="game") == "directx"
+    assert detect_app_engine(framework="WinUI3") == "uwp"
+    assert detect_app_engine(window_class="#32770") == "win32"
+    assert detect_app_engine(process="mystery_app") == "unknown"
+
+    els_a = [
+        {"role": "Button", "name": "OK", "id": "ok", "enabled": True},
+        {"role": "MenuItem", "name": "Hidden", "id": "hid", "enabled": True, "offscreen": True},
+    ]
+    els_b = [
+        {"role": "Button", "name": "OK", "id": "ok", "enabled": True},
+    ]
+    h_a = compute_ui_state_hash(els_a)
+    h_b = compute_ui_state_hash(els_b)
+    assert len(h_a) == 16 and h_a == h_b
+    h_disabled = compute_ui_state_hash([{"role": "Button", "name": "OK", "id": "ok", "enabled": False}])
+    assert h_disabled != h_a
+
+    backend = MockGuiBackend(
+        windows=[{"process": "Audacity", "pid": 555, "title": "Audacity", "rect": [0, 0, 1200, 800]}],
+        base_elements=[
+            {"index": 1, "role": "MenuItem", "name": "File", "id": "FileMenu", "enabled": True, "rect": [10, 30, 40, 24]},
+            {
+                "index": 2,
+                "role": "ComboBox",
+                "name": "Sample Rate",
+                "id": "SampleRate",
+                "enabled": True,
+                "rect": [10, 80, 120, 24],
+                "enum_values": ["44100", "48000"],
+            },
+            {
+                "index": 3,
+                "role": "Button",
+                "name": "Export",
+                "id": "ExportBtn",
+                "tooltip": "Export Audio (Ctrl+Shift+E)",
+                "enabled": True,
+                "rect": [150, 80, 80, 24],
+            },
+        ],
+        menu_items={
+            "File": [
+                {"index": 10, "role": "MenuItem", "name": "Export Audio...\tCtrl+Shift+E", "id": "ExportAudio", "enabled": True},
+                {"index": 11, "role": "MenuItem", "name": "Quit\tCtrl+Q", "id": "Quit", "enabled": True},
+            ]
+        },
+    )
+
+    def probe_qt(**_kwargs):
+        return {
+            "ok": True,
+            "window": {"class_name": "Qt5QWindowIcon", "file_version": "3.7.1"},
+            "elements": [],
+        }
+
+    res = win_gui_discover(backend, process="Audacity", mode="menus", probe_fn=probe_qt)
+    assert res["ok"] is True
+    assert validate_profile(res["profile"]) == []
+    assert res["engine"] == "qt"
+    assert res["profile"]["app"]["engine"] == "qt"
+    assert len(res["ui_state_hash"]) == 16
+    assert res["profile"]["ui_state_hash"] == res["ui_state_hash"]
+    assert res["summary"]["macros"] > 0
+
+    sr_ctrl = next(c for c in res["profile"]["controls"] if c.get("automation_id") == "SampleRate")
+    assert sr_ctrl["enum_values"] == ["44100", "48000"]
+
+    export_ctrl = next(c for c in res["profile"]["controls"] if c.get("automation_id") == "ExportBtn")
+    assert export_ctrl["shortcut"] == "Ctrl+Shift+E"
+
+    file_menu = next(m for m in res["profile"]["menus"] if m["clean_name"] == "File")
+    assert file_menu["enum_values"] == ["Export Audio...", "Quit"]
+    quit_item = next(it for it in file_menu["items"] if it["clean_name"] == "Quit")
+    assert quit_item["destructive"] is True and quit_item["requires_confirm"] is True
+
+    macros = res["profile"]["macros"]
+    assert "open_file_export_audio" in macros
+    assert macros["open_file_export_audio"]["steps"][0]["combo"] == "Ctrl+Shift+E"
+    assert "close_no_save" in macros
+    assert macros["close_no_save"]["destructive"] is True
+    assert macros["close_no_save"]["require_confirm"] is True
+
+    # Existing macros are never overwritten by synthesize_starter_macros.
+    custom = {"open_file_export_audio": {"description": "custom", "steps": [{"action": "sleep", "ms": 10}]}}
+    res_profile = dict(res["profile"], macros=custom)
+    merged_macros = synthesize_starter_macros(res_profile)
+    assert merged_macros["open_file_export_audio"]["description"] == "custom"
+
+    # synthesize_macros=False leaves macros empty.
+    res_no_macros = win_gui_discover(backend, process="Audacity", mode="passive", probe_fn=probe_qt, synthesize_macros=False)
+    assert res_no_macros["ok"] is True
+    assert res_no_macros["profile"]["macros"] == {}
+
+
+def test_discover_dialog_tab_cycle_and_tab_trap():
+    # Case 1: Normal 3-control Tab cycle stops on cycle_detected.
+    focus_ring = [
+        {"role": "Edit", "name": "Host", "id": "host_edit", "rect": [10, 40, 200, 24], "enabled": True},
+        {"role": "Edit", "name": "Port", "id": "port_edit", "rect": [10, 70, 200, 24], "enabled": True},
+        {"role": "Button", "name": "Connect", "id": "conn_btn", "rect": [10, 110, 90, 28], "enabled": True},
+    ]
+    backend = MockGuiBackend(
+        windows=[{"process": "MyDlg", "pid": 100, "title": "Connect Dialog", "rect": [0, 0, 400, 300]}],
+        base_elements=[dict(e) for e in focus_ring],
+    )
+    idx = {"pos": 0}
+    orig_call = backend.call
+
+    def tab_call(tool_name, arguments=None):
+        if tool_name == "win_gui_key" and (arguments or {}).get("combo") == "Tab":
+            idx["pos"] = (idx["pos"] + 1) % len(focus_ring)
+            return {"ok": True, "action": "key"}
+        resp = orig_call(tool_name, arguments)
+        if tool_name == "win_gui_uia":
+            elems = []
+            for i, el in enumerate(focus_ring):
+                copy_el = dict(el)
+                copy_el["has_keyboard_focus"] = (i == idx["pos"])
+                elems.append(copy_el)
+            resp["elements"] = elems
+        return resp
+
+    backend.call = tab_call  # type: ignore[method-assign]
+    res = win_gui_discover(backend, process="MyDlg", mode="dialog_tab", max_steps=10, uia_enrich=False)
+    assert res["ok"] is True
+    assert validate_profile(res["profile"]) == []
+    assert res["tab_trap_detected"] is False
+    dt = res["dialog_tab"]
+    assert dt["stop_reason"] == "cycle_detected"
+    assert [e["name"] for e in dt["tab_order"]] == ["Host", "Port", "Connect"]
+    port_ctrl = next(c for c in res["profile"]["controls"] if c.get("automation_id") == "port_edit")
+    assert port_ctrl["tab_index"] == 1
+    assert "dialog_tab_nav" in res["profile"]["macros"]
+
+    # Case 2: Tab trap (focus never leaves element) stops after 2 unchanged focuses.
+    trap_backend = MockGuiBackend(
+        windows=[{"process": "TrapApp", "pid": 200, "title": "Trap Dialog", "rect": [0, 0, 400, 300]}],
+        base_elements=[{"role": "Edit", "name": "Stuck", "id": "stuck_edit", "rect": [10, 40, 200, 24], "has_keyboard_focus": True}],
+    )
+    trap_res = win_gui_discover(trap_backend, process="TrapApp", mode="dialog_tab", max_steps=20, uia_enrich=False)
+    assert trap_res["ok"] is True
+    assert trap_res["tab_trap_detected"] is True
+    assert trap_res["dialog_tab"]["stop_reason"] == "tab_trap"
+    assert trap_res["dialog_tab"]["steps_taken"] == 2
+
+
+def test_scan_tab_controls_restores_original_tab():
+    from win_gui_discover.discover import scan_tab_controls
+
+    tabs_spec = [
+        {"role": "TabItem", "name": "General", "id": "tab_gen", "selected": False, "enabled": True},
+        {"role": "TabItem", "name": "Audio", "id": "tab_aud", "selected": True, "enabled": True},
+        {"role": "TabItem", "name": "Disabled", "id": "tab_dis", "selected": False, "enabled": False},
+    ]
+    per_tab_body = {
+        "General": [{"role": "CheckBox", "name": "Auto Start", "id": "cb_auto", "enabled": True}],
+        "Audio": [{"role": "ComboBox", "name": "Device", "id": "cb_dev", "enabled": True}],
+    }
+    state = {"current": "Audio"}
+    clicked: list[str] = []
+
+    class FakeTabBackend:
+        def call(self, tool_name, arguments=None):
+            args = dict(arguments or {})
+            if tool_name == "win_gui_click_uia":
+                q = args.get("query", "")
+                clicked.append(q)
+                if q in per_tab_body:
+                    state["current"] = q
+                    return {"ok": True}
+                return {"ok": False, "error_code": "element_not_found"}
+            if tool_name == "win_gui_uia":
+                cur_tabs = [dict(t, selected=(t["name"] == state["current"])) for t in tabs_spec]
+                return {"ok": True, "elements": cur_tabs + per_tab_body[state["current"]]}
+            return {"ok": False}
+
+    res = scan_tab_controls(FakeTabBackend(), expect_process="MyApp")
+    assert res["ok"] is True
+    assert res["original_tab"] == "Audio"
+    assert res["restored_tab"] == "Audio"
+    assert res["restore_ok"] is True
+    assert state["current"] == "Audio"
+    assert clicked == ["General", "Audio", "Audio"]
+    gen_tab = next(t for t in res["tabs"] if t["name"] == "General")
+    assert gen_tab["controls"][0]["name"] == "Auto Start"
+    assert gen_tab["controls"][0]["tab_index"] == 0
+    dis_tab = next(t for t in res["tabs"] if t["name"] == "Disabled")
+    assert dis_tab["skipped_reason"] == "disabled"
+
+
+def test_detect_and_invoke_command_palette():
+    from win_gui_discover.discover import detect_command_palette, invoke_command_palette
+
+    assert detect_command_palette("blender")["hotkey"] == "F3"
+    assert detect_command_palette("Code.exe")["hotkey"] == "Ctrl+Shift+P"
+    assert detect_command_palette("gimp-2.10")["hotkey"] == "/"
+    assert detect_command_palette("WINWORD")["hotkey"] == "Alt+Q"
+    assert detect_command_palette("Obsidian")["hotkey"] == "Ctrl+K"
+    assert detect_command_palette("Slack")["hotkey"] == "Ctrl+K"
+    assert detect_command_palette("Discord")["hotkey"] == "Ctrl+K"
+    assert detect_command_palette("unknown_tool_xyz") is None
+
+    custom_profile = {"process": "CustomApp", "app": {"command_palette": {"hotkey": "Ctrl+P", "method": "hotkey"}}}
+    assert detect_command_palette("CustomApp", profile=custom_profile)["hotkey"] == "Ctrl+P"
+
+    backend = MockGuiBackend(windows=[{"process": "Code", "title": "main.py - Visual Studio Code"}])
+    res = invoke_command_palette(backend, "Format Document", process_name="Code")
+    assert res["ok"] is True
+    assert res["hotkey"] == "Ctrl+Shift+P"
+    assert ("win_gui_key", {"combo": "Ctrl+Shift+P", "wait_ms": 200}) in backend.calls
+    assert ("win_gui_type", {"text": "Format Document", "press_enter": True, "wait_ms": 200}) in backend.calls
+
+    miss = invoke_command_palette(backend, "Do Thing", process_name="mystery_xyz")
+    assert miss["ok"] is False and miss["error_code"] == "command_palette_not_found"
+
+    unsafe = invoke_command_palette(backend, "Oops", hotkey="Alt+F4")
+    assert unsafe["ok"] is False and unsafe["error_code"] == "unsafe_hotkey"
+
+
